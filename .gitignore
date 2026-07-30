@@ -39,6 +39,8 @@ package/*
 vspackage/
 vsbinary/
 build/
+!client/nethack-companion/build/
+!client/nethack-companion/build/**
 ipch/
 lib/*
 Nethack.sln

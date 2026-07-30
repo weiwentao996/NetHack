@@ -1,0 +1,15 @@
+{
+	"fixed": {
+		"file_version": "0.1.0"
+	},
+	"info": {
+		"0000": {
+			"ProductVersion": "0.1.0",
+			"CompanyName": "NetHack Community",
+			"FileDescription": "Cross-platform NetHack AI guide and mirror translator",
+			"LegalCopyright": "NetHack Companion contributors",
+			"ProductName": "NetHack Companion",
+			"Comments": "Wails 3 companion client; the NetHack core remains unchanged."
+		}
+	}
+}
