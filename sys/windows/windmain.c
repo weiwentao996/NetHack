@@ -75,13 +75,19 @@ int windows_startup_state = 0;    /* we flag whether to continue with this */
                                   /* 0 = keep starting up, everything is good */
 
 extern int redirect_stdout;       /* from sys/share/pcsys.c */
+#ifdef LIBNH_GRAPHICS
+int GUILaunched = FALSE;
+#else
 extern int GUILaunched;
+#endif
 HANDLE hStdOut;
 char default_window_sys[7] =
 #if defined(MSWIN_GRAPHICS)
             "mswin";
 #elif defined(TTY_GRAPHICS)
             "tty";
+#elif defined(SHIM_GRAPHICS)
+            "shim";
 #endif
 #ifdef WANT_GETHDATE
 static struct stat hbuf;
@@ -140,7 +146,10 @@ DISABLE_WARNING_UNREACHABLE_CODE
  *
  */
 
-#if defined(MSWIN_GRAPHICS)
+#if defined(LIBNH_GRAPHICS)
+#define MAIN nhmain
+int nhmain(int, char **);
+#elif defined(MSWIN_GRAPHICS)
 #define MAIN nethackw_main
 int nethackw_main(int, char **);
 #else
@@ -225,7 +234,7 @@ _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);*/
 
     program_state.early_options = 1;
 
-#if !defined(MSWIN_GRAPHICS)
+#if !defined(MSWIN_GRAPHICS) && !defined(LIBNH_GRAPHICS)
     nethack_enter_consoletty();
     consoletty_open(1);
 #endif
@@ -239,6 +248,8 @@ _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);*/
     if (!windowtype) {
 #ifdef MSWIN_GRAPHICS
         windowtype = "mswin";
+#elif defined(SHIM_GRAPHICS)
+        windowtype = "shim";
 #else
         windowtype = "tty";
 #endif
@@ -1299,7 +1310,7 @@ other_self_recover_prompt(void)
 
  other_ask_again:
 
-    if (!ismswin && !iscurses) {
+    if (!ismswin && !iscurses && !iflags.window_inited) {
         while ((ci = nhgetch()) && !(ci == '\n' || ci == 13)) {
             if (ct > 0) {
                 /* invalid answer */
@@ -1318,7 +1329,7 @@ other_self_recover_prompt(void)
         c = y_n("Are you sure you wish to destroy the old game, rather than try to "
                   "recover it? [yn] ");
         pl = 2;
-        if (!ismswin && !iscurses) {
+        if (!ismswin && !iscurses && !iflags.window_inited) {
             c = 'n';
             ct = 0;
             goto other_ask_again;

@@ -1,13 +1,39 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+type testWriteCloser struct {
+	bytes.Buffer
+}
+
+func (writer *testWriteCloser) Close() error { return nil }
+
+func TestNativeInputUsesLineFrames(t *testing.T) {
+	input := &testWriteCloser{}
+	service := &GameService{
+		nativeIn:   input,
+		nativeMode: true,
+		status:     GameStatus{Running: true},
+	}
+	if err := service.SendInput("y"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SendInput("猫"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := input.String(), "1:y\n3:猫\n"; got != want {
+		t.Fatalf("unexpected native input frames: got %q, want %q", got, want)
+	}
+}
 
 func TestGameServiceHelperProcess(t *testing.T) {
 	if os.Getenv("NETHACK_GAME_SERVICE_HELPER") != "1" {
@@ -92,12 +118,142 @@ func TestNativeResizeNeverTouchesGameCore(t *testing.T) {
 	}
 }
 
+func TestStopGameWaitsForExitCleanup(t *testing.T) {
+	exitDone := make(chan struct{})
+	service := &GameService{
+		nativeMode: true,
+		exitDone:   exitDone,
+		status:     GameStatus{Running: true},
+	}
+	service.cancel = func() {
+		go func() {
+			time.Sleep(25 * time.Millisecond)
+			service.mu.Lock()
+			service.status.Running = false
+			service.nativeMode = false
+			service.exitDone = nil
+			service.mu.Unlock()
+			close(exitDone)
+		}()
+	}
+
+	started := time.Now()
+	if err := service.StopGame(); err != nil {
+		t.Fatalf("stop game: %v", err)
+	}
+	if elapsed := time.Since(started); elapsed < 20*time.Millisecond {
+		t.Fatalf("StopGame returned before exit cleanup: %v", elapsed)
+	}
+	if service.GetGameStatus().Running {
+		t.Fatal("game still marked running after StopGame returned")
+	}
+}
+
+func TestNativeGameCanRestartAfterStop(t *testing.T) {
+	engine := nativeEngineExecutable()
+	runtimeDirectory := managedGameDirectory()
+	if engine == "" || !nativeRuntimeReady(runtimeDirectory) {
+		t.Skip("structured engine build artifacts are not available")
+	}
+	executable := executableInDirectory(runtimeDirectory)
+	if executable == "" {
+		t.Skip("managed NetHack runtime is not available")
+	}
+
+	service := &GameService{
+		configPath: filepath.Join(t.TempDir(), "game-config.json"),
+		status:     defaultGameStatusForTest(),
+		emitFn:     func(string, any) {},
+	}
+	config := GameConfig{
+		Executable:       executable,
+		WorkingDirectory: runtimeDirectory,
+		PlayerName:       "RestartTest",
+		Role:             "Wizard",
+		Race:             "human",
+		Gender:           "male",
+		Alignment:        "neutral",
+	}
+
+	first, err := service.startNativeGame(config, engine)
+	if err != nil {
+		t.Fatalf("first start: %v", err)
+	}
+	if err := service.StopGame(); err != nil {
+		t.Fatalf("first stop: %v", err)
+	}
+	second, err := service.startNativeGame(config, engine)
+	if err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	if first.PID == second.PID {
+		t.Fatalf("restart reused process ID %d", first.PID)
+	}
+	if err := service.StopGame(); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+	if service.GetGameStatus().Running {
+		t.Fatal("game still marked running after second stop")
+	}
+}
+
 func TestNativePlayerNameUsesExplicitUser(t *testing.T) {
-	if got := nativePlayerName("-X -uAda-Wizard-human-female-neutral"); got != "Ada-Wizard-human-female-neutral" {
+	if got := nativePlayerName(GameConfig{Arguments: "-X -uAda-Wizard-human-female-neutral"}); got != "Ada-Wizard-human-female-neutral" {
 		t.Fatalf("unexpected native player name: %q", got)
 	}
-	if got := nativePlayerName(""); got != "Companion-Wizard-human-male-neutral" {
+	if got := nativePlayerName(GameConfig{}); got != "Companion-Wizard-human-male-neutral" {
 		t.Fatalf("unexpected default player name: %q", got)
+	}
+	profile := GameConfig{PlayerName: "Ada Lovelace", Role: "Archeologist", Race: "human", Gender: "female", Alignment: "lawful"}
+	if got := nativePlayerName(profile); got != "Ada_Lovelace-Archeologist-human-female-lawful" {
+		t.Fatalf("unexpected configured player name: %q", got)
+	}
+	if got := gameArguments(profile); len(got) != 1 || got[0] != "-uAda_Lovelace-Archeologist-human-female-lawful" {
+		t.Fatalf("profile was not converted to a NetHack argument: %#v", got)
+	}
+	explicit := profile
+	explicit.Arguments = "-X -uGrace-Rogue-human-female-chaotic"
+	if got := gameArguments(explicit); len(got) != 2 || got[1] != "-uGrace-Rogue-human-female-chaotic" {
+		t.Fatalf("explicit player argument was not preserved: %#v", got)
+	}
+}
+
+func TestNativeRuntimeReady(t *testing.T) {
+	directory := t.TempDir()
+	dataFilename := "nhdat"
+	if runtime.GOOS == "windows" {
+		dataFilename = "nhdat500"
+	}
+	if err := os.WriteFile(filepath.Join(directory, dataFilename), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		for _, name := range []string{"sysconf.template", "nethackrc.template", "symbols.template"} {
+			if err := os.WriteFile(filepath.Join(directory, name), []byte("template"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	} else if err := os.WriteFile(filepath.Join(directory, "sysconf"), []byte("config"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !nativeRuntimeReady(directory) {
+		t.Fatal("complete native runtime was rejected")
+	}
+}
+
+func TestNetHackDataFileExists(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "nhdat.backup"), []byte("invalid"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if nethackDataFileExists(directory) {
+		t.Fatal("backup file was accepted as NetHack data")
+	}
+	if err := os.WriteFile(filepath.Join(directory, "NHDAT500"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !nethackDataFileExists(directory) {
+		t.Fatal("versioned Windows data file was rejected")
 	}
 }
 
@@ -152,6 +308,19 @@ func TestLocateImportDirectoryRequiresCompleteRuntime(t *testing.T) {
 	}
 	if _, _, err := locateImportDirectory(directory); err == nil || !strings.Contains(err.Error(), "nhdat") {
 		t.Fatalf("expected missing nhdat error, got %v", err)
+	}
+}
+
+func TestLocateImportDirectoryAcceptsVersionedDataFile(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, executableFilename()), []byte("game"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "nhdat500"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := locateImportDirectory(directory); err != nil {
+		t.Fatalf("versioned runtime was rejected: %v", err)
 	}
 }
 

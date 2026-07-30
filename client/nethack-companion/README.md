@@ -4,7 +4,7 @@
 
 ## 当前功能
 
-- A：结构化原生游戏区，直接接收地图 glyph、状态、消息、菜单和输入请求；地图逻辑尺寸固定为 80×21。
+- A：结构化原生游戏区，直接接收地图 glyph、状态、消息、菜单、消息历史和键盘/位置输入请求；地图逻辑尺寸固定为 80×21。
 - B：AI 镜像翻译区，与 A 区复用完全相同的地图模型和坐标，只翻译状态、消息、菜单等自然语言。
 - C：本地保存的攻略问答记录，向 DeepSeek 请求时自动附带 A 区当前画面。
 - D：问题输入框，`Enter` 发送，`Shift+Enter` 换行。
@@ -14,14 +14,15 @@
 - 翻译使用带行号和文本块编号的 JSON 协议，返回后按编号重建完整画面；缺少任意文本块时会自动重试一次，不再静默显示残缺译文。
 - 桌面与窄屏响应式布局。
 - 调整窗口大小只改变 CSS 字符尺寸，不会向 NetHack 核心发送行列变化；滚轮也不会成为游戏输入。
+- 完整支持结构化状态颜色、生命值比例、异常状态、多选菜单数量/全选/反选/搜索，以及角色、种族、性别和阵营设置。
 - A/B 一屏完整显示，不使用游戏区滚动条。找不到结构化引擎或运行资源时仍保留旧 PTY 模式作为兼容回退。
 
-NetHack 核心源码没有被修改。后续同步上游游戏更新后，只需重新构建内置运行资源和结构化引擎。
+游戏规则和跨平台 UI 协议保持共用；Windows 只在上游入口文件中增加了结构化助手的编译开关。后续同步上游游戏更新后，只需重新构建内置运行资源和结构化引擎。
 
 ## 启动游戏
 
 1. 打开 A 区的“游戏设置”。
-2. 推荐点击“导入到客户端”，选择同时包含 `nethack`（Windows 为 `NetHack.exe`）、`nhdat`、`sysconf` 和 `save/` 的完整 `nethackdir`。客户端会把整个目录保存到 `game/<系统>-<架构>/nethackdir/`。
+2. 推荐点击“导入到客户端”，选择同时包含 `nethack`（Windows 为 `NetHack.exe`）、数据文件（Unix 为 `nhdat`，Windows 通常为 `nhdat500`）、平台配置和 `save/` 的完整 `nethackdir`。客户端会把整个目录保存到 `game/<系统>-<架构>/nethackdir/`。
 3. 也可以使用“自动查找”或“浏览”直接选择外部 NetHack 可执行程序。自动查找会优先使用已经导入客户端的副本，其次查找已保存路径、环境变量、PATH、常见安装目录和当前源码仓库的构建产物。
 4. 工作目录留空时默认使用可执行程序所在目录；需要自定义 `HACKDIR` 布局时可显式填写。
 5. 点击“保存并启动”，之后直接在 A 区终端中操作游戏。
@@ -36,7 +37,7 @@ client/nethack-companion/game/darwin-arm64/nethackdir/
 
 目录中的平台和架构会按实际系统变化，例如 `windows-amd64`、`linux-amd64`。安装后的正式客户端如果自身安装目录不可写，则使用系统用户配置目录中的同等托管目录。
 
-macOS/Linux 开发者也可以从项目根源码直接重新构建到该目录：
+macOS/Linux 开发者可以从项目根源码直接重新构建到该目录：
 
 ```sh
 cd client/nethack-companion
@@ -44,7 +45,18 @@ cd client/nethack-companion
 ./scripts/build-native-engine.sh
 ```
 
-或使用 Task：`wails3 task game:build` 和 `wails3 task engine:build`。第一个脚本会获取 Lua、构建 NetHack 并安装完整运行文件；第二个脚本会生成基于 `libnh + win/shim` 的结构化助手。当前原生助手构建脚本支持 macOS 和 Linux，Windows 仍使用兼容终端回退，后续可补充 MSVC/MinGW 构建。
+或使用 Task：`wails3 task game:build` 和 `wails3 task engine:build`。第一个脚本会获取 Lua、构建 NetHack 并安装完整运行文件；第二个脚本会生成基于 `libnh + win/shim` 的结构化助手。
+
+Windows 的游戏运行资源和结构化助手使用 MSYS2 UCRT64 工具链。在 UCRT64 环境安装 `mingw-w64-ucrt-x86_64-gcc` 和 `mingw-w64-ucrt-x86_64-make`，确保 `mingw32-make` 可从 PowerShell 的 `PATH` 找到，再运行：
+
+```powershell
+wails3 task game:build
+wails3 task engine:build
+```
+
+Windows 上游会把数据文件版本写入文件名（当前为 `nhdat500`），客户端会原样安装和识别；macOS/Linux 通常使用 `nhdat`。
+
+三端使用相同的 React UI、Go 事件协议和 `nhengine.c`；平台差异只在进程启动、可执行文件后缀和构建工具。结构化助手不可用时，各平台都会回退到 PTY/终端模式，并非 Windows 专属 UI。
 
 也可以在启动客户端前设置 `NETHACK_BINARY`，客户端会优先自动发现该路径。
 

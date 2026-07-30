@@ -33,7 +33,7 @@ func (s *GameService) ImportGame() (GameConfig, error) {
 	}
 	dialog := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title:                "选择 NetHack 运行目录",
-		Message:              "请选择同时包含 nethack（Windows 为 NetHack.exe）和 nhdat 的完整运行目录。",
+		Message:              "请选择同时包含 nethack（Windows 为 NetHack.exe）和 nhdat 数据文件的完整运行目录。",
 		ButtonText:           "导入到客户端",
 		CanChooseFiles:       false,
 		CanChooseDirectories: true,
@@ -80,11 +80,9 @@ func importGameDirectoryTo(selected string, current GameConfig, target string) (
 		return GameConfig{}, fmt.Errorf("解析客户端目录失败：%w", err)
 	}
 	if samePath(source, target) {
-		return GameConfig{
-			Executable:       executable,
-			Arguments:        current.Arguments,
-			WorkingDirectory: source,
-		}, nil
+		current.Executable = executable
+		current.WorkingDirectory = source
+		return current, nil
 	}
 	if pathWithin(target, source) {
 		return GameConfig{}, errors.New("不能从包含客户端托管目录的上级目录导入，请直接选择 NetHack 的 nethackdir")
@@ -131,11 +129,9 @@ func importGameDirectoryTo(selected string, current GameConfig, target string) (
 		_ = os.RemoveAll(backup)
 	}
 
-	return GameConfig{
-		Executable:       importedExecutable,
-		Arguments:        current.Arguments,
-		WorkingDirectory: target,
-	}, nil
+	current.Executable = importedExecutable
+	current.WorkingDirectory = target
+	return current, nil
 }
 
 func locateImportDirectory(selected string) (string, string, error) {
@@ -155,8 +151,8 @@ func locateImportDirectory(selected string) (string, string, error) {
 		if executable == "" {
 			continue
 		}
-		if !fileExistsFold(directory, "nhdat") {
-			return "", "", fmt.Errorf("%s 中找到了游戏程序，但缺少 nhdat；请选择完整的 NetHack 运行目录", directory)
+		if !nethackDataFileExists(directory) {
+			return "", "", fmt.Errorf("%s 中找到了游戏程序，但缺少 nhdat 数据文件；请选择完整的 NetHack 运行目录", directory)
 		}
 		return directory, executable, nil
 	}
@@ -227,7 +223,7 @@ func ensureBundledGameInstalled() error {
 		return nil
 	}
 	source := filepath.Clean(filepath.Join(filepath.Dir(executable), "..", "Resources", "game", platform, "nethackdir"))
-	if executableInDirectory(source) == "" || !regularFileExists(filepath.Join(source, "nhdat")) {
+	if executableInDirectory(source) == "" || !nethackDataFileExists(source) {
 		return nil
 	}
 	parent := filepath.Dir(target)
@@ -362,13 +358,31 @@ func preserveRuntimeData(existing, staging string) error {
 	return nil
 }
 
-func fileExistsFold(directory, expected string) bool {
+func nethackDataFileExists(directory string) bool {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		return false
 	}
 	for _, entry := range entries {
-		if strings.EqualFold(entry.Name(), expected) && !entry.IsDir() {
+		if entry.IsDir() {
+			continue
+		}
+		name := strings.ToLower(entry.Name())
+		if name == "nhdat" {
+			return true
+		}
+		if !strings.HasPrefix(name, "nhdat") || len(name) == len("nhdat") {
+			continue
+		}
+		version := name[len("nhdat"):]
+		valid := true
+		for _, character := range version {
+			if character < '0' || character > '9' {
+				valid = false
+				break
+			}
+		}
+		if valid {
 			return true
 		}
 	}

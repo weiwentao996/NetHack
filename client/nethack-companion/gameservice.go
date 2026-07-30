@@ -29,6 +29,11 @@ type GameConfig struct {
 	Executable       string `json:"executable"`
 	Arguments        string `json:"arguments"`
 	WorkingDirectory string `json:"workingDirectory"`
+	PlayerName       string `json:"playerName"`
+	Role             string `json:"role"`
+	Race             string `json:"race"`
+	Gender           string `json:"gender"`
+	Alignment        string `json:"alignment"`
 }
 
 type GameStatus struct {
@@ -55,18 +60,20 @@ type GameDiscovery struct {
 }
 
 type GameService struct {
-	mu         sync.RWMutex
-	config     GameConfig
-	configPath string
-	terminal   ptylib.Pty
-	command    *ptylib.Cmd
-	nativeCmd  *exec.Cmd
-	nativeIn   io.WriteCloser
-	nativeMode bool
-	cancel     context.CancelFunc
-	status     GameStatus
-	generation uint64
-	emitFn     func(string, any)
+	mu            sync.RWMutex
+	nativeInputMu sync.Mutex
+	config        GameConfig
+	configPath    string
+	terminal      ptylib.Pty
+	command       *ptylib.Cmd
+	nativeCmd     *exec.Cmd
+	nativeIn      io.WriteCloser
+	nativeMode    bool
+	cancel        context.CancelFunc
+	exitDone      chan struct{}
+	status        GameStatus
+	generation    uint64
+	emitFn        func(string, any)
 }
 
 func init() {
@@ -220,7 +227,7 @@ func (s *GameService) StartGame(input GameConfig, columns, rows int) (GameStatus
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	command := terminal.CommandContext(ctx, resolved, strings.Fields(input.Arguments)...)
+	command := terminal.CommandContext(ctx, resolved, gameArguments(input)...)
 	command.Dir = input.WorkingDirectory
 	command.Env = terminalEnvironment(input.WorkingDirectory)
 	if err := command.Start(); err != nil {
@@ -252,9 +259,11 @@ func (s *GameService) StartGame(input GameConfig, columns, rows int) (GameStatus
 	}
 	s.generation++
 	generation := s.generation
+	exitDone := make(chan struct{})
 	s.terminal = terminal
 	s.command = command
 	s.cancel = cancel
+	s.exitDone = exitDone
 	s.status = status
 	s.config = input
 	s.mu.Unlock()
@@ -266,13 +275,13 @@ func (s *GameService) StartGame(input GameConfig, columns, rows int) (GameStatus
 	s.emit(gameStatusEvent, status)
 	outputDone := make(chan struct{})
 	go s.readOutput(generation, terminal, outputDone)
-	go s.waitForExit(generation, terminal, command, outputDone)
+	go s.waitForExit(generation, terminal, command, outputDone, exitDone)
 	return status, nil
 }
 
 func (s *GameService) startNativeGame(input GameConfig, engine string) (GameStatus, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	command := exec.CommandContext(ctx, engine, nativePlayerName(input.Arguments))
+	command := exec.CommandContext(ctx, engine, nativePlayerName(input))
 	command.Dir = input.WorkingDirectory
 	command.Env = terminalEnvironment(input.WorkingDirectory)
 	stdout, err := command.StdoutPipe()
@@ -314,10 +323,12 @@ func (s *GameService) startNativeGame(input GameConfig, engine string) (GameStat
 	}
 	s.generation++
 	generation := s.generation
+	exitDone := make(chan struct{})
 	s.nativeCmd = command
 	s.nativeIn = stdin
 	s.nativeMode = true
 	s.cancel = cancel
+	s.exitDone = exitDone
 	s.status = status
 	s.config = input
 	s.mu.Unlock()
@@ -330,7 +341,7 @@ func (s *GameService) startNativeGame(input GameConfig, engine string) (GameStat
 	stderrDone := make(chan struct{})
 	go s.readNativeEvents(generation, stdout, stdoutDone)
 	go s.readNativeErrors(generation, stderr, stderrDone)
-	go s.waitForNativeExit(generation, command, stdoutDone, stderrDone)
+	go s.waitForNativeExit(generation, command, stdoutDone, stderrDone, exitDone)
 	return status, nil
 }
 
@@ -363,7 +374,8 @@ func (s *GameService) readNativeErrors(generation uint64, output io.Reader, done
 	}
 }
 
-func (s *GameService) waitForNativeExit(generation uint64, command *exec.Cmd, stdoutDone, stderrDone <-chan struct{}) {
+func (s *GameService) waitForNativeExit(generation uint64, command *exec.Cmd, stdoutDone, stderrDone <-chan struct{}, exitDone chan<- struct{}) {
+	defer close(exitDone)
 	err := command.Wait()
 	select {
 	case <-stdoutDone:
@@ -394,6 +406,7 @@ func (s *GameService) waitForNativeExit(generation uint64, command *exec.Cmd, st
 	s.nativeIn = nil
 	s.nativeMode = false
 	s.cancel = nil
+	s.exitDone = nil
 	s.status = GameStatus{
 		Running:    false,
 		Executable: s.config.Executable,
@@ -423,8 +436,20 @@ func (s *GameService) SendInput(input string) error {
 		if nativeIn == nil {
 			return errors.New("原生游戏输入尚未就绪")
 		}
-		if _, err := io.WriteString(nativeIn, input); err != nil {
-			return fmt.Errorf("发送原生游戏输入失败：%w", err)
+		frame := []byte(fmt.Sprintf("%d:", len(input)))
+		frame = append(frame, input...)
+		frame = append(frame, '\n')
+		s.nativeInputMu.Lock()
+		defer s.nativeInputMu.Unlock()
+		for len(frame) > 0 {
+			written, err := nativeIn.Write(frame)
+			if err != nil {
+				return fmt.Errorf("发送原生游戏输入失败：%w", err)
+			}
+			if written == 0 {
+				return fmt.Errorf("发送原生游戏输入失败：%w", io.ErrShortWrite)
+			}
+			frame = frame[written:]
 		}
 		return nil
 	}
@@ -479,6 +504,7 @@ func (s *GameService) StopGame() error {
 	nativeMode := s.nativeMode
 	terminal := s.terminal
 	cancel := s.cancel
+	exitDone := s.exitDone
 	running := s.status.Running
 	s.mu.RUnlock()
 	if !running {
@@ -490,24 +516,31 @@ func (s *GameService) StopGame() error {
 	var result error
 	if nativeMode {
 		if nativeIn != nil {
-			result = nativeIn.Close()
+			if err := nativeIn.Close(); !errors.Is(err, os.ErrClosed) {
+				result = errors.Join(result, err)
+			}
 		}
 		if nativeCommand != nil && nativeCommand.Process != nil {
-			result = errors.Join(result, nativeCommand.Process.Kill())
+			if err := nativeCommand.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
+				result = errors.Join(result, err)
+			}
 		}
-		if errors.Is(result, os.ErrProcessDone) || errors.Is(result, os.ErrClosed) {
-			return nil
+	} else {
+		if command != nil && command.Process != nil {
+			if err := command.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
+				result = errors.Join(result, err)
+			}
 		}
-		return result
+		if terminal != nil {
+			result = errors.Join(result, closeTerminal(terminal))
+		}
 	}
-	if command != nil && command.Process != nil {
-		result = command.Process.Kill()
-	}
-	if terminal != nil {
-		result = errors.Join(result, closeTerminal(terminal))
-	}
-	if errors.Is(result, os.ErrProcessDone) || errors.Is(result, os.ErrClosed) {
-		return nil
+	if exitDone != nil {
+		select {
+		case <-exitDone:
+		case <-time.After(3 * time.Second):
+			return errors.Join(result, errors.New("等待 NetHack 退出超时"))
+		}
 	}
 	return result
 }
@@ -533,7 +566,8 @@ func (s *GameService) readOutput(generation uint64, terminal ptylib.Pty, done ch
 	}
 }
 
-func (s *GameService) waitForExit(generation uint64, terminal ptylib.Pty, command *ptylib.Cmd, outputDone <-chan struct{}) {
+func (s *GameService) waitForExit(generation uint64, terminal ptylib.Pty, command *ptylib.Cmd, outputDone <-chan struct{}, exitDone chan<- struct{}) {
+	defer close(exitDone)
 	err := command.Wait()
 	if _, ok := terminal.(ptylib.UnixPty); ok {
 		select {
@@ -560,6 +594,7 @@ func (s *GameService) waitForExit(generation uint64, terminal ptylib.Pty, comman
 	s.terminal = nil
 	s.command = nil
 	s.cancel = nil
+	s.exitDone = nil
 	s.status = GameStatus{
 		Running:    false,
 		Executable: s.config.Executable,
@@ -634,6 +669,11 @@ func normaliseGameConfig(config GameConfig) GameConfig {
 	config.Executable = strings.TrimSpace(config.Executable)
 	config.Arguments = strings.TrimSpace(config.Arguments)
 	config.WorkingDirectory = strings.TrimSpace(config.WorkingDirectory)
+	config.PlayerName = strings.TrimSpace(config.PlayerName)
+	config.Role = strings.TrimSpace(config.Role)
+	config.Race = strings.TrimSpace(config.Race)
+	config.Gender = strings.TrimSpace(config.Gender)
+	config.Alignment = strings.TrimSpace(config.Alignment)
 	if config.WorkingDirectory != "" {
 		if absolute, err := filepath.Abs(config.WorkingDirectory); err == nil {
 			config.WorkingDirectory = absolute
@@ -653,6 +693,21 @@ func mergeGameConfig(input, fallback GameConfig) GameConfig {
 	if input.WorkingDirectory == "" {
 		input.WorkingDirectory = fallback.WorkingDirectory
 	}
+	if input.PlayerName == "" {
+		input.PlayerName = fallback.PlayerName
+	}
+	if input.Role == "" {
+		input.Role = fallback.Role
+	}
+	if input.Race == "" {
+		input.Race = fallback.Race
+	}
+	if input.Gender == "" {
+		input.Gender = fallback.Gender
+	}
+	if input.Alignment == "" {
+		input.Alignment = fallback.Alignment
+	}
 	return input
 }
 
@@ -669,24 +724,51 @@ func terminalEnvironment(workingDirectory string) []string {
 		environment = append(environment, entry)
 	}
 	environment = append(environment, "TERM=xterm-256color", "COLORTERM=truecolor")
-	if regularFileExists(filepath.Join(workingDirectory, "nhdat")) {
+	if nethackDataFileExists(workingDirectory) {
 		environment = append(environment, "NETHACKDIR="+workingDirectory)
 	}
 	return environment
 }
 
 func nativeRuntimeReady(directory string) bool {
-	return regularFileExists(filepath.Join(directory, "nhdat")) &&
-		regularFileExists(filepath.Join(directory, "sysconf"))
+	if !nethackDataFileExists(directory) {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		hasTemplates := regularFileExists(filepath.Join(directory, "sysconf.template")) &&
+			regularFileExists(filepath.Join(directory, "nethackrc.template"))
+		return regularFileExists(filepath.Join(directory, "sysconf")) || hasTemplates
+	}
+	return regularFileExists(filepath.Join(directory, "sysconf"))
 }
 
-func nativePlayerName(arguments string) string {
-	for _, argument := range strings.Fields(arguments) {
+func nativePlayerName(config GameConfig) string {
+	for _, argument := range strings.Fields(config.Arguments) {
 		if strings.HasPrefix(argument, "-u") && len(argument) > 2 {
 			return strings.TrimSpace(argument[2:])
 		}
 	}
-	return "Companion-Wizard-human-male-neutral"
+	name := firstNonEmpty(config.PlayerName, "Companion")
+	role := firstNonEmpty(config.Role, "Wizard")
+	race := firstNonEmpty(config.Race, "human")
+	gender := firstNonEmpty(config.Gender, "male")
+	alignment := firstNonEmpty(config.Alignment, "neutral")
+	name = strings.NewReplacer(" ", "_", "-", "_").Replace(name)
+	return strings.Join([]string{name, role, race, gender, alignment}, "-")
+}
+
+func gameArguments(config GameConfig) []string {
+	arguments := strings.Fields(config.Arguments)
+	for _, argument := range arguments {
+		if strings.HasPrefix(argument, "-u") {
+			return arguments
+		}
+	}
+	if config.PlayerName != "" || config.Role != "" || config.Race != "" ||
+		config.Gender != "" || config.Alignment != "" {
+		arguments = append(arguments, "-u"+nativePlayerName(config))
+	}
+	return arguments
 }
 
 func nativeEngineExecutable() string {
@@ -936,7 +1018,7 @@ func walkRepoExecutables(root string) []string {
 
 func candidateWorkingDirectory(executable, sourceRoot string) string {
 	directory := filepath.Dir(executable)
-	if regularFileExists(filepath.Join(directory, "nhdat")) {
+	if nethackDataFileExists(directory) {
 		return directory
 	}
 	if sourceRoot != "" && regularFileExists(filepath.Join(sourceRoot, "dat", "nhdat")) {

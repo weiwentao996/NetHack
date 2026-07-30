@@ -12,6 +12,7 @@ import type * as main$0 from "../../../../../nethack/client/models.js";
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "game:native-event": string;
             "game:output": string;
             "game:status": main$0.GameStatus;
         }

@@ -1044,7 +1044,17 @@ set_default_prefix_locations(const char *programPath UNUSED)
     static char versioned_global_data_path[MAX_PATH];
     /*    static char versioninfo[20] UNUSED; */
 
+#ifdef LIBNH_GRAPHICS
+    /* The structured helper is stored beside the Wails application while
+     * NetHack's data and saves live in the selected runtime directory. */
+    if (!getcwd(executable_path, sizeof executable_path))
+        error("Unable to get structured engine working directory");
+    strcpy(portable_device_path, executable_path);
+    append_slash(portable_device_path);
+    portable = TRUE;
+#else
     strcpy(executable_path, get_executable_path());
+#endif
     append_slash(executable_path);
 
 #ifndef SFCTOOL

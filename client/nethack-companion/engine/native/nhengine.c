@@ -23,6 +23,12 @@ void shim_graphics_set_callback(shim_callback_t cb);
 static int next_window_id = 1;
 static int window_types[256];
 
+#define ENGINE_HISTORY_LIMIT 200
+
+static char *message_history[ENGINE_HISTORY_LIMIT];
+static size_t message_history_count;
+static size_t message_history_cursor;
+
 typedef struct engine_menu_entry {
     anything identifier;
     char accelerator;
@@ -56,6 +62,54 @@ copy_string(const char *value)
     if (copy)
         memcpy(copy, value, size);
     return copy;
+}
+
+static void
+remember_message(const char *value)
+{
+    size_t index;
+
+    if (!value || !*value)
+        return;
+    if (message_history_count == ENGINE_HISTORY_LIMIT) {
+        free(message_history[0]);
+        for (index = 1; index < message_history_count; ++index)
+            message_history[index - 1] = message_history[index];
+        --message_history_count;
+    }
+    message_history[message_history_count] = copy_string(value);
+    if (message_history[message_history_count])
+        ++message_history_count;
+}
+
+static void
+assign_menu_accelerators(engine_menu *menu)
+{
+    static const char candidates[] =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    unsigned char used[256] = { 0 };
+    size_t index, candidate = 0;
+
+    if (!menu)
+        return;
+    for (index = 0; index < menu->count; ++index) {
+        engine_menu_entry *entry = &menu->entries[index];
+        if (entry->identifier.a_void && entry->accelerator)
+            used[(unsigned char) entry->accelerator] = 1;
+    }
+    for (index = 0; index < menu->count; ++index) {
+        engine_menu_entry *entry = &menu->entries[index];
+        if (!entry->identifier.a_void || entry->accelerator)
+            continue;
+        while (candidates[candidate]
+               && used[(unsigned char) candidates[candidate]])
+            ++candidate;
+        if (!candidates[candidate])
+            break;
+        entry->accelerator = candidates[candidate];
+        used[(unsigned char) entry->accelerator] = 1;
+        ++candidate;
+    }
 }
 
 static void
@@ -148,11 +202,38 @@ event_end(void)
 static int
 read_key(void)
 {
-    int key = fgetc(stdin);
+    /* Line framing wakes Windows text pipes without leaking the terminator. */
+    static unsigned char packet[65536];
+    static size_t packet_size, packet_offset;
+    char header[32];
+    size_t header_size, expected;
+    int ch;
 
-    if (key == EOF)
-        return '\033';
-    return key;
+    while (packet_offset >= packet_size) {
+        header_size = 0;
+        while ((ch = fgetc(stdin)) != EOF && ch != ':') {
+            if (ch >= '0' && ch <= '9' && header_size + 1 < sizeof header)
+                header[header_size++] = (char) ch;
+            else if (ch != '\r' && ch != '\n')
+                header_size = 0;
+        }
+        if (ch == EOF || header_size == 0)
+            return '\033';
+        header[header_size] = '\0';
+        expected = (size_t) strtoul(header, NULL, 10);
+        if (expected == 0 || expected > sizeof packet)
+            return '\033';
+        if (fread(packet, 1, expected, stdin) != expected)
+            return '\033';
+        ch = fgetc(stdin);
+        if (ch == '\r')
+            (void) fgetc(stdin);
+        else if (ch != '\n' && ch != EOF)
+            return '\033';
+        packet_size = expected;
+        packet_offset = 0;
+    }
+    return (int) packet[packet_offset++];
 }
 
 static void
@@ -163,18 +244,133 @@ read_line(char *buffer, size_t capacity)
 
     if (!buffer || capacity == 0)
         return;
-    while ((ch = fgetc(stdin)) != EOF) {
+    for (;;) {
+        ch = read_key();
         if (ch == '\r' || ch == '\n')
             break;
         if (ch == '\b' || ch == 0x7f) {
             if (used)
                 --used;
-            continue;
-        }
-        if (used + 1 < capacity)
+        } else if (ch == '\033') {
+            buffer[0] = '\033';
+            used = 1;
+            break;
+        } else if (used + 1 < capacity) {
             buffer[used++] = (char) ch;
+        }
+        buffer[used] = '\0';
+        fputs("{\"type\":\"input\",\"action\":\"update\",\"value\":",
+              stdout);
+        json_string(buffer);
+        event_end();
     }
     buffer[used] = '\0';
+}
+
+static void
+finish_input(void)
+{
+    fputs("{\"type\":\"input\",\"action\":\"close\"", stdout);
+    event_end();
+}
+
+static int
+read_choice(const char *choices, int default_key)
+{
+    int answer, preserve_case = 0;
+    const char *choice;
+
+    if (!choices || !*choices) {
+        answer = read_key();
+        if ((answer == '\r' || answer == '\n' || answer == ' ')
+            && default_key)
+            return default_key;
+        return answer;
+    }
+
+    for (choice = choices; *choice; ++choice) {
+        if (*choice >= 'A' && *choice <= 'Z') {
+            preserve_case = 1;
+            break;
+        }
+    }
+
+    for (;;) {
+        answer = read_key();
+        if (!preserve_case)
+            answer = lowc((char) answer);
+        if (answer == '\033') {
+            if (strchr(choices, 'q'))
+                return 'q';
+            if (strchr(choices, 'n'))
+                return 'n';
+            return default_key;
+        }
+        if (answer == '\r' || answer == '\n' || answer == ' ') {
+            return default_key;
+        }
+        if (strchr(choices, '#')
+            && (answer == '#' || (answer >= '0' && answer <= '9'))) {
+            long value = answer == '#' ? 0L : (long) (answer - '0');
+
+            for (;;) {
+                answer = read_key();
+                if (answer >= '0' && answer <= '9') {
+                    value = AppendLongDigit(value, (long) (answer - '0'));
+                    if (value < 0)
+                        break;
+                } else if (answer == '\b' || answer == 0x7f) {
+                    value /= 10;
+                } else if (answer == '\r' || answer == '\n'
+                           || answer == ' ' || lowc((char) answer) == 'y') {
+                    if (value > 0) {
+                        yn_number = value;
+                        return '#';
+                    }
+                    if (value == 0 && strchr(choices, 'n'))
+                        return 'n';
+                    break;
+                } else {
+                    break;
+                }
+            }
+        }
+        if (strchr(choices, answer))
+            return answer;
+    }
+}
+
+static int
+read_position_or_key(coordxy *x, coordxy *y, int *modifier)
+{
+    int key = read_key();
+
+    /* 0x1f starts a private host-to-engine pointer packet: x,y,modifier\n. */
+    if (key == 0x1f) {
+        char packet[64];
+        size_t used = 0;
+        int pointer_x, pointer_y, pointer_modifier;
+
+        while (used + 1 < sizeof packet) {
+            int packet_key = read_key();
+            if (packet_key == '\r' || packet_key == '\n'
+                || packet_key == '\033')
+                break;
+            packet[used++] = (char) packet_key;
+        }
+        packet[used] = '\0';
+        if (sscanf(packet, "%d,%d,%d", &pointer_x, &pointer_y,
+                   &pointer_modifier) == 3) {
+            if (x)
+                *x = (coordxy) pointer_x;
+            if (y)
+                *y = (coordxy) pointer_y;
+            if (modifier)
+                *modifier = pointer_modifier;
+            return 0;
+        }
+    }
+    return key;
 }
 
 static void
@@ -200,8 +396,11 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
     va_start(args, fmt);
 
     if (!strcmp(name, "shim_init_nhwindows")) {
+        iflags.window_inited = TRUE;
         fputs("{\"type\":\"ready\"", stdout);
         event_end();
+    } else if (!strcmp(name, "shim_exit_nhwindows")) {
+        iflags.window_inited = FALSE;
     } else if (!strcmp(name, "shim_player_selection")) {
         /* Role/race/gender/alignment are supplied in the player suffix. */
     } else if (!strcmp(name, "shim_askname")) {
@@ -235,9 +434,12 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                 "\"window\":%d,\"blocking\":%s",
                 window, blocking ? "true" : "false");
         event_end();
-        if (blocking) {
+        if (blocking && window >= 0
+            && window < (int) (sizeof window_types / sizeof window_types[0])
+            && window_types[window] == NHW_TEXT) {
             emit_input_request("key", "", "", 0);
             (void) read_key();
+            finish_input();
         }
     } else if (!strcmp(name, "shim_destroy_nhwindow")) {
         int window = va_arg(args, int);
@@ -269,6 +471,10 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                 window, attr);
         json_string(text);
         event_end();
+        if (window >= 0
+            && window < (int) (sizeof window_types / sizeof window_types[0])
+            && window_types[window] == NHW_MESSAGE)
+            remember_message(text);
     } else if (!strcmp(name, "shim_display_file")) {
         const char *filename = va_arg(args, const char *);
         int complain = va_arg(args, int);
@@ -311,11 +517,13 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                     break;
                 emit_input_request("key", "Space: next page · Esc: close", "", 0);
                 key = read_key();
+                finish_input();
             }
             fclose(document);
             if (key != '\033') {
                 emit_input_request("key", "Press any key to close", "", 0);
                 (void) read_key();
+                finish_input();
             }
             fputs("{\"type\":\"document\",\"action\":\"hide\"", stdout);
             event_end();
@@ -395,6 +603,7 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
             menu = &menus[window];
             free(menu->prompt);
             menu->prompt = copy_string(prompt);
+            assign_menu_accelerators(menu);
         }
         fprintf(stdout,
                 "{\"type\":\"menu\",\"action\":\"end\","
@@ -448,15 +657,26 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         int color = va_arg(args, int);
         unsigned long *masks = va_arg(args, unsigned long *);
 
-        (void) masks;
         fprintf(stdout,
                 "{\"type\":\"status\",\"action\":\"update\","
                 "\"field\":%d,\"change\":%d,\"percentage\":%d,"
                 "\"color\":%d,",
                 field, change, percentage, color);
-        if (field == BL_CONDITION)
-            fprintf(stdout, "\"conditionMask\":%lu", (unsigned long) value);
-        else {
+        if (field == BL_CONDITION) {
+            int index;
+            unsigned long condition_mask = value
+                                               ? *((unsigned long *) value)
+                                               : 0UL;
+
+            fprintf(stdout, "\"conditionMask\":%lu,\"conditionStyles\":[",
+                    condition_mask);
+            for (index = 0; index < BL_ATTCLR_MAX; ++index) {
+                if (index)
+                    putchar(',');
+                fprintf(stdout, "%lu", masks ? masks[index] : 0UL);
+            }
+            putchar(']');
+        } else {
             fputs("\"text\":", stdout);
             json_string((const char *) value);
         }
@@ -464,36 +684,30 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
     } else if (!strcmp(name, "shim_nhgetch")) {
         emit_input_request("key", "", "", 0);
         *((int *) ret_ptr) = read_key();
+        finish_input();
     } else if (!strcmp(name, "shim_nh_poskey")) {
         coordxy *x = va_arg(args, coordxy *);
         coordxy *y = va_arg(args, coordxy *);
         int *modifier = va_arg(args, int *);
 
-        if (x)
-            *x = 0;
-        if (y)
-            *y = 0;
-        if (modifier)
-            *modifier = 0;
-        emit_input_request("key", "", "", 0);
-        *((int *) ret_ptr) = read_key();
+        emit_input_request("position", "", "", 0);
+        *((int *) ret_ptr) = read_position_or_key(x, y, modifier);
+        finish_input();
     } else if (!strcmp(name, "shim_yn_function")) {
         const char *query = va_arg(args, const char *);
         const char *choices = va_arg(args, const char *);
         int default_key = va_arg(args, int);
-        int answer;
 
         emit_input_request("choice", query, choices, default_key);
-        answer = read_key();
-        if ((answer == '\r' || answer == '\n') && default_key)
-            answer = default_key;
-        *((char *) ret_ptr) = (char) answer;
+        *((char *) ret_ptr) = (char) read_choice(choices, default_key);
+        finish_input();
     } else if (!strcmp(name, "shim_getlin")) {
         const char *query = va_arg(args, const char *);
         char *buffer = va_arg(args, char *);
 
         emit_input_request("line", query, "", 0);
         read_line(buffer, BUFSZ);
+        finish_input();
     } else if (!strcmp(name, "shim_get_ext_cmd")) {
         char command[BUFSZ];
         int *matches = NULL;
@@ -501,6 +715,7 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
 
         emit_input_request("line", "Extended command (#)", "", 0);
         read_line(command, sizeof command);
+        finish_input();
         (void) mungspaces(command);
         match_count = command[0] == '\0' || command[0] == '\033'
                           ? -1
@@ -510,6 +725,8 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         *((int *) ret_ptr) = match_count == 1 ? matches[0] : -1;
         free(matches);
     } else if (!strcmp(name, "shim_doprev_message")) {
+        fputs("{\"type\":\"history\",\"action\":\"show\"", stdout);
+        event_end();
         *((int *) ret_ptr) = 0;
     } else if (!strcmp(name, "shim_message_menu")) {
         int letter = va_arg(args, int);
@@ -519,13 +736,14 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         (void) how;
         emit_input_request("choice", message, "", letter);
         *((char *) ret_ptr) = (char) read_key();
+        finish_input();
     } else if (!strcmp(name, "shim_select_menu")) {
         int window = va_arg(args, int);
         int how = va_arg(args, int);
         MENU_ITEM_P **selected = va_arg(args, MENU_ITEM_P **);
         engine_menu *menu = NULL;
         engine_menu_entry *choice = NULL;
-        unsigned char *picked = NULL;
+        long *picked = NULL;
         size_t index;
         int key;
 
@@ -543,20 +761,82 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         emit_input_request("menu", menu ? menu->prompt : "", "", 0);
         key = 0;
         if (how == PICK_ANY && menu) {
-            picked = (unsigned char *) calloc(menu->count, sizeof *picked);
+            picked = (long *) calloc(menu->count, sizeof *picked);
             if (picked) {
                 for (index = 0; index < menu->count; ++index)
                     picked[index] = (menu->entries[index].flags
                                      & MENU_ITEMFLAGS_SELECTED)
-                                        ? 1
+                                        ? -1L
                                         : 0;
             }
+            {
+                long pending_count = 0L;
+                int counting = 0;
             while (picked) {
                 int matched = 0;
 
                 key = read_key();
                 if (key == '\033' || key == '\r' || key == '\n')
                     break;
+                if (key >= '0' && key <= '9') {
+                    counting = 1;
+                    pending_count = pending_count * 10L + (long) (key - '0');
+                    continue;
+                }
+                if (key == MENU_SEARCH) {
+                    char query[BUFSZ];
+                    emit_input_request("line", "Search menu", "", 0);
+                    read_line(query, sizeof query);
+                    finish_input();
+                    if (query[0] && query[0] != '\033') {
+                        for (index = 0; index < menu->count; ++index) {
+                            engine_menu_entry *entry = &menu->entries[index];
+                            if (!entry->identifier.a_void
+                                || !strstri(entry->text, query))
+                                continue;
+                            picked[index] = picked[index] ? 0L : -1L;
+                            fprintf(stdout,
+                                    "{\"type\":\"menu\","
+                                    "\"action\":\"toggle\","
+                                    "\"window\":%d,\"index\":%lu,"
+                                    "\"selected\":%s,\"count\":%ld",
+                                    window, (unsigned long) index,
+                                    picked[index] ? "true" : "false",
+                                    picked[index]);
+                            event_end();
+                        }
+                    }
+                    emit_input_request("menu", menu->prompt, "", 0);
+                    continue;
+                }
+                if (key == MENU_SELECT_ALL || key == MENU_SELECT_PAGE
+                    || key == MENU_UNSELECT_ALL
+                    || key == MENU_UNSELECT_PAGE
+                    || key == MENU_INVERT_ALL || key == MENU_INVERT_PAGE) {
+                    for (index = 0; index < menu->count; ++index) {
+                        engine_menu_entry *entry = &menu->entries[index];
+                        if (!entry->identifier.a_void)
+                            continue;
+                        if (key == MENU_SELECT_ALL || key == MENU_SELECT_PAGE)
+                            picked[index] = -1L;
+                        else if (key == MENU_UNSELECT_ALL
+                                 || key == MENU_UNSELECT_PAGE)
+                            picked[index] = 0L;
+                        else
+                            picked[index] = picked[index] ? 0L : -1L;
+                        fprintf(stdout,
+                                "{\"type\":\"menu\",\"action\":\"toggle\","
+                                "\"window\":%d,\"index\":%lu,"
+                                "\"selected\":%s,\"count\":%ld",
+                                window, (unsigned long) index,
+                                picked[index] ? "true" : "false",
+                                picked[index]);
+                        event_end();
+                    }
+                    counting = 0;
+                    pending_count = 0L;
+                    continue;
+                }
                 for (index = 0; index < menu->count; ++index) {
                     engine_menu_entry *entry = &menu->entries[index];
                     int is_match;
@@ -568,20 +848,25 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                                    && entry->group_accelerator == key);
                     if (!is_match)
                         continue;
-                    picked[index] = !picked[index];
+                    picked[index] = counting ? pending_count
+                                             : picked[index] ? 0L : -1L;
                     fprintf(stdout,
                             "{\"type\":\"menu\",\"action\":\"toggle\","
                             "\"window\":%d,\"index\":%lu,"
-                            "\"selected\":%s",
+                            "\"selected\":%s,\"count\":%ld",
                             window, (unsigned long) index,
-                            picked[index] ? "true" : "false");
+                            picked[index] ? "true" : "false",
+                            picked[index]);
                     event_end();
                     matched = 1;
                     if (entry->accelerator == key)
                         break;
                 }
+                counting = 0;
+                pending_count = 0L;
                 if (!matched)
                     continue;
+            }
             }
         } else {
             key = read_key();
@@ -604,7 +889,7 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                             continue;
                         (*selected)[output_index].item =
                             menu->entries[index].identifier;
-                        (*selected)[output_index].count = -1L;
+                        (*selected)[output_index].count = picked[index];
                         (*selected)[output_index].itemflags =
                             menu->entries[index].flags;
                         ++output_index;
@@ -655,8 +940,20 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
             *((int *) ret_ptr) = 0;
         }
         free(picked);
-    } else if (!strcmp(name, "shim_getmsghistory")
-               || !strcmp(name, "shim_get_color_string")) {
+        finish_input();
+    } else if (!strcmp(name, "shim_getmsghistory")) {
+        int init = va_arg(args, int);
+        if (init)
+            message_history_cursor = 0;
+        *((char **) ret_ptr) = message_history_cursor < message_history_count
+                                   ? message_history[message_history_cursor++]
+                                   : NULL;
+    } else if (!strcmp(name, "shim_putmsghistory")) {
+        const char *message = va_arg(args, const char *);
+        int restoring = va_arg(args, int);
+        (void) restoring;
+        remember_message(message);
+    } else if (!strcmp(name, "shim_get_color_string")) {
         *((char **) ret_ptr) = NULL;
     } else if (!strcmp(name, "set_shim_font_name")) {
         *((short *) ret_ptr) = 0;
@@ -671,7 +968,7 @@ int
 main(int argc, char **argv)
 {
     char player_arg[512];
-    char *game_argv[4];
+    char *game_argv[3];
     const char *player;
 
     player = argc >= 2 ? argv[1] : "Companion-Wizard-human-male-neutral";
@@ -679,10 +976,9 @@ main(int argc, char **argv)
 
     game_argv[0] = "nethack-companion-engine";
     game_argv[1] = player_arg;
-    game_argv[2] = "-@";
-    game_argv[3] = NULL;
+    game_argv[2] = NULL;
 
     setvbuf(stdout, NULL, _IONBF, 0);
     shim_graphics_set_callback(bridge_callback);
-    return nhmain(3, game_argv);
+    return nhmain(2, game_argv);
 }

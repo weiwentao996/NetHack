@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react'
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent} from 'react'
 import {Events} from '@wailsio/runtime'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
@@ -42,9 +42,17 @@ type NativeMenuItem = {
   flags: number
   text: string
   selected?: boolean
+  count?: number
 }
 
-type NativeInput = {kind: string; prompt: string; choices: string; defaultKey: number}
+type NativeInput = {kind: string; prompt: string; choices: string; defaultKey: number; value: string}
+
+type NativeStatusValue = {
+  text: string
+  change: number
+  percentage: number
+  color: number
+}
 
 type NativeGameModel = {
   active: boolean
@@ -52,7 +60,9 @@ type NativeGameModel = {
   messageWindow: number
   textWindow: number
   cells: Record<string, NativeGlyph>
-  status: Record<number, string>
+  status: Record<number, NativeStatusValue>
+  conditions: number
+  conditionStyles: number[]
   messages: string[]
   textLines: string[]
   menu: {window: number; prompt: string; items: NativeMenuItem[]; how?: number} | null
@@ -67,6 +77,8 @@ const emptyNativeGame: NativeGameModel = {
   textWindow: 0,
   cells: {},
   status: {},
+  conditions: 0,
+  conditionStyles: [],
   messages: [],
   textLines: [],
   menu: null,
@@ -116,12 +128,21 @@ function applyNativeEvent(current: NativeGameModel, event: Record<string, unknow
   }
   if (type === 'status' && String(event.action || '') === 'update') {
     const field = Number(event.field)
-    if (field >= 0 && field !== 22) next.status = {...current.status, [field]: cleanStatusText(String(event.text || ''))}
+    if (field === 22) {
+      next.conditions = Number(event.conditionMask || 0)
+      next.conditionStyles = Array.isArray(event.conditionStyles) ? event.conditionStyles.map(Number) : []
+    }
+    else if (field >= 0) next.status = {...current.status, [field]: {
+      text: cleanStatusText(String(event.text || '')),
+      change: Number(event.change || 0),
+      percentage: Number(event.percentage || 0),
+      color: Number(event.color || 0),
+    }}
     return next
   }
   if (type === 'raw') {
     const text = String(event.text || '').trimEnd()
-    if (text) next.messages = [...current.messages, text].slice(-4)
+    if (text) next.messages = [...current.messages, text].slice(-200)
     return next
   }
   if (type === 'document') {
@@ -131,7 +152,7 @@ function applyNativeEvent(current: NativeGameModel, event: Record<string, unknow
   if (type === 'text') {
     const text = String(event.text || '')
     const window = Number(event.window || 0)
-    if (window === current.messageWindow) next.messages = [...current.messages, text].filter(Boolean).slice(-4)
+    if (window === current.messageWindow) next.messages = [...current.messages, text].filter(Boolean).slice(-200)
     else next.textLines = [...current.textLines, text]
     return next
   }
@@ -141,7 +162,7 @@ function applyNativeEvent(current: NativeGameModel, event: Record<string, unknow
   }
   if (type === 'menu' && String(event.action || '') === 'toggle' && current.menu) {
     const target = Number(event.index)
-    next.menu = {...current.menu, items: current.menu.items.map(item => item.index === target ? {...item, selected: Boolean(event.selected)} : item)}
+    next.menu = {...current.menu, items: current.menu.items.map(item => item.index === target ? {...item, selected: Boolean(event.selected), count: Number(event.count || 0)} : item)}
     return next
   }
   if (type === 'menu' && String(event.action || '') === 'select' && current.menu) {
@@ -149,38 +170,155 @@ function applyNativeEvent(current: NativeGameModel, event: Record<string, unknow
     return next
   }
   if (type === 'input') {
-    next.input = {kind: String(event.kind || 'key'), prompt: String(event.prompt || ''), choices: String(event.choices || ''), defaultKey: Number(event.defaultKey || 0)}
+    const action = String(event.action || 'open')
+    if (action === 'close') next.input = null
+    else if (action === 'update' && current.input) next.input = {...current.input, value: String(event.value || '')}
+    else next.input = {kind: String(event.kind || 'key'), prompt: String(event.prompt || ''), choices: String(event.choices || ''), defaultKey: Number(event.defaultKey || 0), value: ''}
     return next
   }
   return next
 }
 
+function applyNativeEvents(current: NativeGameModel, events: Record<string, unknown>[]) {
+  let next = current
+  let cells: Record<string, NativeGlyph> | null = null
+  for (const event of events) {
+    if (String(event.type || '') === 'glyph') {
+      if (!cells) cells = {...next.cells}
+      const x = Number(event.x || 0)
+      const y = Number(event.y || 0)
+      cells[`${x},${y}`] = {
+        glyph: Number(event.glyph ?? -1), ttyChar: Number(event.ttyChar ?? 32), color: Number(event.color || 0),
+        customColor: Number(event.customColor || 0), tile: Number(event.tile ?? -1), flags: Number(event.flags || 0), frameColor: Number(event.frameColor || 0),
+      }
+      continue
+    }
+    if (cells) {
+      next = {...next, cells}
+      cells = null
+    }
+    next = applyNativeEvent(next, event)
+  }
+  return cells ? {...next, cells} : next
+}
+
+const CONDITION_LABELS: Array<[number, string]> = [
+  [0x00000001, 'Bare'], [0x00000002, 'Blind'], [0x00000004, 'Busy'], [0x00000008, 'Conf'],
+  [0x00000010, 'Deaf'], [0x00000020, 'Iron'], [0x00000040, 'Fly'], [0x00000080, 'FoodPois'],
+  [0x00000100, 'Glow'], [0x00000200, 'Grab'], [0x00000400, 'Hallu'], [0x00000800, 'Held'],
+  [0x00001000, 'Icy'], [0x00002000, 'InLava'], [0x00004000, 'Lev'], [0x00008000, 'Parlyz'],
+  [0x00010000, 'Ride'], [0x00020000, 'Zzz'], [0x00040000, 'Slime'], [0x00080000, 'Slip'],
+  [0x00100000, 'Stone'], [0x00200000, 'Strngl'], [0x00400000, 'Stun'], [0x00800000, 'Submrg'],
+  [0x01000000, 'TermIll'], [0x02000000, 'Teth'], [0x04000000, 'Trap'], [0x08000000, 'Out'],
+  [0x10000000, 'WLegs'], [0x20000000, 'UHold'],
+]
+
+function nativeConditions(model: NativeGameModel) {
+  return CONDITION_LABELS.filter(([mask]) => (model.conditions & mask) !== 0).map(([mask, label]) => ({mask, label}))
+}
+
 function nativeStatusLines(model: NativeGameModel) {
-  const value = (field: number) => model.status[field] || ''
+  const value = (field: number) => model.status[field]?.text || ''
   const line1 = [value(0), `St:${value(1)}`, `Dx:${value(2)}`, `Co:${value(3)}`, `In:${value(4)}`, `Wi:${value(5)}`, `Ch:${value(6)}`, value(7)].filter(Boolean).join('  ')
-  const line2 = [value(20), value(10) && `$:${value(10)}`, value(18) && `HP:${value(18)}(${value(19)})`, value(11) && `Pw:${value(11)}(${value(12)})`, value(14) && `AC:${value(14)}`, value(13) && `Exp:${value(13)}`, value(16) && `T:${value(16)}`, value(17)].filter(Boolean).join('  ')
+  const line2 = [value(20), value(10), value(18) && `HP:${value(18)}(${value(19)})`, value(11) && `Pw:${value(11)}(${value(12)})`, value(14) && `AC:${value(14)}`, value(13) && `Exp:${value(13)}`, value(16) && `T:${value(16)}`, value(17), ...nativeConditions(model).map(condition => condition.label)].filter(Boolean).join('  ')
   return [line1, line2]
+}
+
+type NativeStatusSegment = {field: number; text: string; mask?: number}
+
+function nativeStatusSegments(model: NativeGameModel): [NativeStatusSegment[], NativeStatusSegment[]] {
+  const value = (field: number) => model.status[field]?.text || ''
+  const segment = (field: number, text: string): NativeStatusSegment | null => text ? {field, text} : null
+  const line1 = [
+    segment(0, value(0)), segment(1, value(1) && `St:${value(1)}`), segment(2, value(2) && `Dx:${value(2)}`),
+    segment(3, value(3) && `Co:${value(3)}`), segment(4, value(4) && `In:${value(4)}`), segment(5, value(5) && `Wi:${value(5)}`),
+    segment(6, value(6) && `Ch:${value(6)}`), segment(7, value(7)),
+  ].filter((item): item is NativeStatusSegment => Boolean(item))
+  const line2 = [
+    segment(20, value(20)), segment(10, value(10)), segment(18, value(18) && `HP:${value(18)}(${value(19)})`),
+    segment(11, value(11) && `Pw:${value(11)}(${value(12)})`), segment(14, value(14) && `AC:${value(14)}`),
+    segment(13, value(13) && `Exp:${value(13)}`), segment(16, value(16) && `T:${value(16)}`), segment(17, value(17)),
+    ...nativeConditions(model).map(condition => ({field: 22, text: condition.label, mask: condition.mask})),
+  ].filter((item): item is NativeStatusSegment => Boolean(item))
+  return [line1, line2]
+}
+
+function statusAppearance(model: NativeGameModel, segment: NativeStatusSegment) {
+  let encoded = model.status[segment.field]?.color ?? 8
+  if (segment.mask) {
+    const color = model.conditionStyles.slice(0, 16).findIndex(mask => (mask & segment.mask!) !== 0)
+    let attributes = 0
+    if ((model.conditionStyles[18] || 0) & segment.mask) attributes |= 0x02
+    if ((model.conditionStyles[19] || 0) & segment.mask) attributes |= 0x04
+    if ((model.conditionStyles[20] || 0) & segment.mask) attributes |= 0x08
+    if ((model.conditionStyles[21] || 0) & segment.mask) attributes |= 0x10
+    if ((model.conditionStyles[22] || 0) & segment.mask) attributes |= 0x20
+    if ((model.conditionStyles[23] || 0) & segment.mask) attributes |= 0x40
+    encoded = (color >= 0 ? color : 8) | (attributes << 8)
+  }
+  const color = encoded & 0xff
+  const attributes = (encoded >> 8) & 0xff
+  const style: CSSProperties = {}
+  if (color >= 0 && color < 16 && color !== 8) style.color = NETHACK_COLORS[color]
+  if (attributes & 0x02) style.fontWeight = 700
+  if (attributes & 0x04) style.opacity = .68
+  if (attributes & 0x08) style.fontStyle = 'italic'
+  if (attributes & 0x10) style.textDecoration = 'underline'
+  if (attributes & 0x40) {
+    style.color = '#0a0f0c'
+    style.backgroundColor = color >= 0 && color < 16 && color !== 8 ? NETHACK_COLORS[color] : NETHACK_COLORS[7]
+  }
+  const change = model.status[segment.field]?.change || 0
+  return {style, className: `native-status-field${change > 0 ? ' change-up' : change < 0 ? ' change-down' : ''}`}
+}
+
+function renderNativeStatusLine(model: NativeGameModel, segments: NativeStatusSegment[]) {
+  return segments.length ? segments.map((segment, index) => {
+    const appearance = statusAppearance(model, segment)
+    return <span key={`${segment.field}-${segment.mask || 0}-${index}`}><span {...appearance}>{segment.text}</span>{index < segments.length - 1 ? '  ' : ''}</span>
+  }) : '\u00a0'
+}
+
+function nativeInputMessage(model: NativeGameModel) {
+  const lastMessage = model.messages[model.messages.length - 1] || ''
+  if (!model.input) return lastMessage
+  const prompt = model.input.prompt || lastMessage
+  const choices = model.input.choices.split('\x1b', 1)[0]
+  const hint = choices && !prompt.includes(`[${choices}]`) ? ` [${choices}]` : ''
+  return `${prompt}${hint}${model.input.value ? ` ${model.input.value}` : ''}`
 }
 
 function nativeSnapshot(model: NativeGameModel) {
   const map = Array.from({length: 21}, (_, y) => Array.from({length: 80}, (_, x) => String.fromCodePoint(model.cells[`${x},${y}`]?.ttyChar || 32)).join('').trimEnd())
   const [status1, status2] = nativeStatusLines(model)
-  const message = model.input?.prompt || model.messages[model.messages.length - 1] || ''
+  const message = nativeInputMessage(model)
   return [...map, status1, status2, message].join('\n').replace(/\s+$/, '')
 }
 
 function nativeTranslationText(model: NativeGameModel) {
   const [status1, status2] = nativeStatusLines(model)
-  const lines = [status1, status2, model.input?.prompt || model.messages[model.messages.length - 1] || '']
+  const lines = [status1, status2, nativeInputMessage(model)]
   if (model.textLines.length) lines.push(...model.textLines)
   else if (model.menu) lines.push(model.menu.prompt, ...model.menu.items.map(item => item.text))
   return lines.join('\n')
 }
 
-function NativeGameSurface({model, translatedGrid, onInput}: {model: NativeGameModel; translatedGrid?: string[]; onInput: (value: string) => void}) {
+function nativeChoiceLabel(choice: string) {
+  if (choice.toLowerCase() === 'y') return '是'
+  if (choice.toLowerCase() === 'n') return '否'
+  if (choice.toLowerCase() === 'q') return '退出'
+  return choice
+}
+
+function NativeGameSurface({model, translatedGrid, onInput, onPointer}: {model: NativeGameModel; translatedGrid?: string[]; onInput: (value: string) => void; onPointer: (x: number, y: number) => void}) {
   const [status1, status2] = nativeStatusLines(model)
-  const footer = translatedGrid ? translatedGrid.slice(0, 3) : [status1, status2, model.input?.prompt || model.messages[model.messages.length - 1] || '']
+  const statusSegments = nativeStatusSegments(model)
+  const inputMessage = nativeInputMessage(model)
+  const footer = translatedGrid ? translatedGrid.slice(0, 3) : [status1, status2, inputMessage]
+  const hp = Math.max(0, Math.min(100, model.status[18]?.percentage || 0))
   const overlayLines = model.textLines.length ? (translatedGrid?.slice(3, 3 + model.textLines.length) || model.textLines) : null
+  const choiceInput = model.input?.kind === 'choice' && model.input.choices ? model.input : null
+  const choicePrompt = translatedGrid?.[2] || inputMessage
   const translatedMenuOffset = 4
   return (
     <div className="native-game-surface">
@@ -189,17 +327,23 @@ function NativeGameSurface({model, translatedGrid, onInput}: {model: NativeGameM
           const glyph = model.cells[`${x},${y}`]
           const char = String.fromCodePoint(glyph?.ttyChar || 32)
           const isCursor = model.cursor.x === x && model.cursor.y === y
-          return <span key={x} className={isCursor ? 'native-cell cursor' : 'native-cell'} style={{color: NETHACK_COLORS[glyph?.color || 0] || NETHACK_COLORS[7]}}>{char}</span>
+          return <span key={x} className={`${isCursor ? 'native-cell cursor' : 'native-cell'}${model.input?.kind === 'position' ? ' pointer-ready' : ''}`} onClick={() => model.input?.kind === 'position' && onPointer(x, y)} style={{color: NETHACK_COLORS[glyph?.color || 0] || NETHACK_COLORS[7]}} title={glyph ? `glyph ${glyph.glyph} · tile ${glyph.tile}` : undefined}>{char}</span>
         })}</div>)}
       </div>
-      <div className="native-status"><div>{footer[0] || '\u00a0'}</div><div>{footer[1] || '\u00a0'}</div><div className="native-message">{footer[2] || '\u00a0'}</div></div>
-      {(overlayLines || (model.menu && model.input?.kind === 'menu')) && <div className="native-overlay">
-        {overlayLines ? <div className="native-document">{overlayLines.map((line, index) => <div key={index}>{line || '\u00a0'}</div>)}</div> : <div className="native-menu">
+      <div className="native-status"><div>{translatedGrid ? footer[0] || '\u00a0' : renderNativeStatusLine(model, statusSegments[0])}</div><div className="native-vitals" style={{'--hp': `${hp}%`} as CSSProperties}>{translatedGrid ? footer[1] || '\u00a0' : renderNativeStatusLine(model, statusSegments[1])}</div><div className="native-message">{footer[2] || '\u00a0'}</div></div>
+      {(overlayLines || choiceInput || (model.menu && model.input?.kind === 'menu')) && <div className="native-overlay">
+        {overlayLines ? <div className="native-document">{overlayLines.map((line, index) => <div key={index}>{line || '\u00a0'}</div>)}</div> : choiceInput ? <div className="native-choice" role="dialog" aria-label={choicePrompt}>
+          <strong>{choicePrompt}</strong>
+          <div>{Array.from(choiceInput.choices.split('\x1b', 1)[0]).filter(choice => choice >= ' ').map(choice => {
+            const isDefault = choice.codePointAt(0) === choiceInput.defaultKey
+            return <button key={choice} className={isDefault ? 'selected' : ''} onKeyDown={event => event.stopPropagation()} onClick={() => onInput(choice)}><kbd>{choice}</kbd><span>{nativeChoiceLabel(choice)}</span>{isDefault && <em>回车默认</em>}</button>
+          })}</div>
+        </div> : <div className="native-menu">
           <strong>{translatedGrid?.[3] || model.menu?.prompt}</strong>
           {model.menu?.items.map(item => item.selectable
-            ? <button key={item.index} className={item.selected ? 'selected' : ''} onKeyDown={event => event.stopPropagation()} onClick={() => onInput(String.fromCodePoint(item.accelerator))}><kbd>{item.accelerator ? String.fromCodePoint(item.accelerator) : '↵'}</kbd>{translatedGrid?.[translatedMenuOffset + item.index] || item.text}</button>
+            ? <button key={item.index} className={item.selected ? 'selected' : ''} onKeyDown={event => event.stopPropagation()} onClick={() => onInput(String.fromCodePoint(item.accelerator))}><kbd>{String.fromCodePoint(item.accelerator)}</kbd><span>{translatedGrid?.[translatedMenuOffset + item.index] || item.text}</span>{item.selected && <em>{item.count && item.count > 0 ? item.count : '✓'}</em>}</button>
             : <div className="native-menu-note" key={item.index}>{translatedGrid?.[translatedMenuOffset + item.index] || item.text || '\u00a0'}</div>)}
-          {model.menu?.how === 2 && <div className="native-menu-actions"><button onClick={() => onInput('\x1b')}>取消</button><button className="selected" onClick={() => onInput('\n')}>确认选择</button></div>}
+          {model.menu?.how === 2 && <div className="native-menu-actions"><button title="全选" onClick={() => onInput('.')}>全选</button><button title="全部取消" onClick={() => onInput('-')}>不选</button><button title="反选" onClick={() => onInput('@')}>反选</button><button title="搜索" onClick={() => onInput(':')}>搜索</button><button onClick={() => onInput('\x1b')}>取消</button><button className="selected" onClick={() => onInput('\n')}>确认</button></div>}
         </div>}
       </div>}
     </div>
@@ -237,6 +381,10 @@ Wei，唤魔师             力:10 敏:13 体:12 智:18 感:9 魅:10
 你看到这里有一张标签为“READ ME”的卷轴。`
 
 const LANGUAGES = ['简体中文', '繁體中文', '日本語', '한국어', 'English', 'Español', 'Deutsch', 'Français']
+const ROLES = ['Archeologist', 'Barbarian', 'Caveman', 'Healer', 'Knight', 'Monk', 'Priest', 'Ranger', 'Rogue', 'Samurai', 'Tourist', 'Valkyrie', 'Wizard']
+const RACES = ['human', 'elf', 'dwarf', 'gnome', 'orc']
+const GENDERS = ['male', 'female']
+const ALIGNMENTS = ['lawful', 'neutral', 'chaotic']
 
 const defaultConfig: PublicAIConfig = {
   provider: 'deepseek',
@@ -246,7 +394,9 @@ const defaultConfig: PublicAIConfig = {
   hasAPIKey: false,
 }
 
-const defaultGameConfig: GameConfig = {executable: '', arguments: '', workingDirectory: ''}
+const defaultGameConfig: GameConfig = {
+  executable: '', arguments: '', workingDirectory: '', playerName: '', role: '', race: '', gender: '', alignment: '',
+}
 const defaultGameDiscovery: GameDiscovery = {
   candidates: [],
   sourceRoot: '',
@@ -409,6 +559,7 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [controlsOpen, setControlsOpen] = useState(false)
   const [gameSettingsOpen, setGameSettingsOpen] = useState(false)
+  const [gameHistoryOpen, setGameHistoryOpen] = useState(false)
   const [cacheConfirmOpen, setCacheConfirmOpen] = useState(false)
   const [busy, setBusy] = useState<'chat' | 'translate' | 'test' | 'save' | 'cache' | ''>('')
   const [gameBusy, setGameBusy] = useState<'start' | 'stop' | 'save' | 'choose' | 'detect' | 'import' | ''>('')
@@ -430,6 +581,8 @@ function App() {
   const lastTranslationKeyRef = useRef('')
   const autoTranslationPausedRef = useRef(false)
   const wheelGuardUntilRef = useRef(0)
+  const nativeEventQueueRef = useRef<Record<string, unknown>[]>([])
+  const nativeFrameRef = useRef(0)
   const chatEndRef = useRef<HTMLDivElement>(null)
 
   const contextSummary = useMemo(() => gameContent.trim().slice(-12000), [gameContent])
@@ -569,7 +722,18 @@ function App() {
       if (typeof event.data !== 'string') return
       try {
         const parsed = JSON.parse(event.data) as Record<string, unknown>
-        setNativeGame(current => applyNativeEvent(current, parsed))
+        if (String(parsed.type || '') === 'history' && String(parsed.action || '') === 'show') {
+          setGameHistoryOpen(true)
+          return
+        }
+        nativeEventQueueRef.current.push(parsed)
+        if (!nativeFrameRef.current) {
+          nativeFrameRef.current = window.requestAnimationFrame(() => {
+            nativeFrameRef.current = 0
+            const queued = nativeEventQueueRef.current.splice(0)
+            if (queued.length) setNativeGame(current => applyNativeEvents(current, queued))
+          })
+        }
       } catch {
         terminal.write(`\r\n[客户端] 忽略了无效的原生事件\r\n`)
       }
@@ -582,6 +746,9 @@ function App() {
     return () => {
       window.clearTimeout(snapshotTimerRef.current)
       window.clearTimeout(gameResizeTimerRef.current)
+      window.cancelAnimationFrame(nativeFrameRef.current)
+      nativeFrameRef.current = 0
+      nativeEventQueueRef.current = []
       offOutput()
       offNative()
       offStatus()
@@ -678,6 +845,11 @@ function App() {
     GameService.SendInput(value).catch(error => setNotice(getErrorMessage(error)))
   }
 
+  const sendNativePointer = (x: number, y: number) => {
+    if (!gameStatusRef.current.running || nativeGame.input?.kind !== 'position') return
+    GameService.SendInput(`\x1f${x},${y},1\n`).catch(error => setNotice(getErrorMessage(error)))
+  }
+
   const sendControl = (value: string) => {
     if (!gameStatusRef.current.running) {
       setNotice('请先启动游戏')
@@ -691,6 +863,21 @@ function App() {
   const handleNativeKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!nativeGame.active || !gameStatus.running) return
     let value = ''
+    const choiceInput = nativeGame.input?.kind === 'choice' ? nativeGame.input : null
+    if (choiceInput) {
+      const lowerKey = event.key.toLowerCase()
+      const directChoice = event.key.length === 1 && (choiceInput.choices.includes(event.key) || choiceInput.choices.includes(lowerKey))
+      const numericChoice = choiceInput.choices.includes('#') && (event.key === '#' || event.key === 'Backspace' || /^[0-9]$/.test(event.key))
+      if (event.key === 'Enter' && choiceInput.defaultKey) value = '\n'
+      else if (event.key === ' ' && choiceInput.defaultKey) value = ' '
+      else if (event.key === 'Escape') value = '\x1b'
+      else if (numericChoice && event.key === 'Backspace') value = '\x7f'
+      else if (directChoice || numericChoice) value = event.key
+      event.preventDefault()
+      event.stopPropagation()
+      if (value) sendNativeInput(value)
+      return
+    }
     if (event.ctrlKey && event.key.length === 1) value = String.fromCharCode(event.key.toUpperCase().charCodeAt(0) & 31)
     else if (event.key === 'ArrowUp') value = 'k'
     else if (event.key === 'ArrowDown') value = 'j'
@@ -713,7 +900,11 @@ function App() {
     setGameBusy('stop')
     try {
       await GameService.StopGame()
-      setNotice('已发送强制停止命令')
+      const status = await GameService.GetGameStatus()
+      gameStatusRef.current = status
+      setGameStatus(status)
+      setNativeGame(emptyNativeGame)
+      setNotice('NetHack 已停止，可以重新启动')
     } catch (error) {
       setNotice(getErrorMessage(error))
     } finally {
@@ -953,39 +1144,75 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-rune">@</span>
-          <div><strong>NetHack Companion</strong><span>AI 攻略与镜像翻译</span></div>
+        <nav className="app-menu" aria-label="应用菜单">
+          <span className="app-mark">N</span>
+          <span>文件</span><span>编辑</span><span>选择</span><span>查看</span><span>运行</span><span>终端</span><span>帮助</span>
+        </nav>
+        <div className="window-title">
+          <span className={gameStatus.running ? 'title-run-dot running' : 'title-run-dot'} />
+          dungeon-workspace
         </div>
         <div className="top-actions">
           <span className={`connection ${config.hasAPIKey ? 'ready' : ''}`}><i />{config.hasAPIKey ? `${config.model} 已配置` : 'DeepSeek 未配置'}</span>
-          <button className="ghost-button" onClick={() => setControlsOpen(true)} aria-label="打开游戏操作面板">⌨ 操作</button>
-          <button className="ghost-button" onClick={() => setSettingsOpen(true)} aria-label="打开设置">⚙ 设置</button>
+          <button className="title-icon-button" onClick={() => setControlsOpen(true)} aria-label="打开终端操作" title="终端操作">&gt;_</button>
+          <button className="title-icon-button" onClick={() => setSettingsOpen(true)} aria-label="打开设置" title="设置">⚙</button>
         </div>
       </header>
 
-      <main className="workspace">
+      <div className="workbench">
+        <aside className="activity-bar" aria-label="活动栏">
+          <div className="activity-main">
+            <button className="active" onClick={() => nativeHostRef.current?.focus()} aria-label="资源管理器" title="资源管理器">▱</button>
+            <button onClick={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()} aria-label="搜索和提问" title="搜索和提问">⌕</button>
+            <button onClick={() => setGameHistoryOpen(true)} disabled={nativeGame.messages.length === 0} aria-label="消息记录" title="消息记录">⑂</button>
+            <button onClick={() => setControlsOpen(true)} aria-label="终端" title="终端">&gt;_</button>
+          </div>
+          <div className="activity-bottom">
+            <button onClick={() => setSettingsOpen(true)} aria-label="AI 设置" title="AI 设置">⚙</button>
+          </div>
+        </aside>
+
+        <aside className="explorer" aria-label="资源管理器">
+          <div className="sidebar-heading"><span>资源管理器</span><button title="更多操作" aria-label="更多操作">…</button></div>
+          <div className="workspace-name"><span>⌄</span><strong>NETHACK WORKSPACE</strong></div>
+          <div className="file-tree">
+            <button className="selected" onClick={() => nativeHostRef.current?.focus()}><span className="file-icon nh-file">@</span><span>game.nh</span><i>{gameStatus.running ? 'M' : ''}</i></button>
+            <button onClick={() => document.querySelector<HTMLElement>('.translation-panel')?.scrollIntoView({block: 'nearest'})}><span className="file-icon md-file">M↓</span><span>translation.md</span><i>{translating ? '●' : ''}</i></button>
+            <button onClick={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()}><span className="file-icon chat-file">AI</span><span>assistant.chat</span><i>{messages.length || ''}</i></button>
+            <button onClick={() => setGameSettingsOpen(true)}><span className="file-icon config-file">{ }</span><span>launch.json</span></button>
+          </div>
+          <div className="sidebar-section"><span>›</span><strong>大纲</strong></div>
+          <div className="sidebar-section"><span>›</span><strong>时间线</strong></div>
+          <div className="explorer-runtime">
+            <span>运行环境</span>
+            <strong>{nativeGame.active ? 'Native UI' : 'Terminal'}</strong>
+            <small>{gameStatus.running ? `process ${gameStatus.pid}` : 'no active process'}</small>
+          </div>
+        </aside>
+
+        <main className="workspace">
         <section className="panel original-panel">
           <div className="panel-header">
-            <div className="panel-title"><span className="zone-label">A</span><div><strong>游戏原内容</strong><small>{gameStatus.message}</small></div></div>
+            <div className="panel-title"><span className="tab-file-icon nh-file">@</span><div><strong>game.nh</strong><small>src / session / {gameStatus.message}</small></div></div>
             <div className="panel-tools game-tools">
               <span className={gameStatus.running ? 'live-dot' : 'idle-dot'}>{gameStatus.running ? `PID ${gameStatus.pid}` : '未运行'}</span>
-              <button onClick={() => setGameSettingsOpen(true)} disabled={gameStatus.running}>游戏设置</button>
-              {!gameStatus.running && <button onClick={loadDemo}>示例</button>}
+              {nativeGame.active && <button onClick={() => setGameHistoryOpen(true)} disabled={nativeGame.messages.length === 0} title="查看完整消息历史">日志</button>}
+              <button onClick={() => setGameSettingsOpen(true)} disabled={gameStatus.running} title="运行配置">配置</button>
+              {!gameStatus.running && <button onClick={loadDemo} title="打开示例内容">示例</button>}
               {gameStatus.running
                 ? <button className="danger-button" onClick={stopGame} disabled={gameBusy !== ''}>{gameBusy === 'stop' ? '停止中…' : '停止'}</button>
-                : <button className="accent-button" onClick={() => void startGame()} disabled={gameBusy !== ''}>{gameBusy === 'start' ? '启动中…' : '启动游戏'}</button>}
+                : <button className="accent-button" onClick={() => void startGame()} disabled={gameBusy !== ''}>{gameBusy === 'start' ? '启动中…' : '▷ 运行'}</button>}
             </div>
           </div>
           <div className="game-stage" ref={nativeHostRef} tabIndex={0} onKeyDown={handleNativeKey} onWheel={event => { if (nativeGame.active) event.preventDefault() }}>
             <div ref={terminalHostRef} className={`game-terminal ${nativeGame.active ? 'terminal-hidden' : ''}`} aria-label="NetHack 游戏终端" />
-            {nativeGame.active && <NativeGameSurface model={nativeGame} onInput={sendNativeInput} />}
+            {nativeGame.active && <NativeGameSurface model={nativeGame} onInput={sendNativeInput} onPointer={sendNativePointer} />}
           </div>
         </section>
 
         <section className="panel translation-panel">
           <div className="panel-header">
-            <div className="panel-title"><span className="zone-label">B</span><div><strong>镜像翻译</strong><small>{translationMeta} · 缓存 {cacheEntries}</small></div></div>
+            <div className="panel-title"><span className="tab-file-icon md-file">M↓</span><div><strong>translation.md</strong><small>{translationMeta} · cache {cacheEntries}</small></div></div>
             <div className="panel-tools translation-tools">
               <label className={`auto-toggle ${autoTranslate ? 'enabled' : ''}`} title="画面稳定 0.45 秒后自动翻译"><input type="checkbox" checked={autoTranslate} onChange={event => setAutoTranslate(event.target.checked)} /><i /><span>自动</span></label>
               <select value={targetLanguage} onChange={event => setTargetLanguage(event.target.value)} aria-label="目的语言">
@@ -997,20 +1224,20 @@ function App() {
           </div>
           <div className="game-stage translation-stage">
             <div ref={translatedTerminalHostRef} className={`game-terminal translated-terminal ${nativeGame.active ? 'terminal-hidden' : ''}`} aria-label="NetHack 对齐翻译终端" />
-            {nativeGame.active && <NativeGameSurface model={nativeGame} translatedGrid={translatedNativeGrid} onInput={sendNativeInput} />}
+            {nativeGame.active && <NativeGameSurface model={nativeGame} translatedGrid={translatedNativeGrid} onInput={sendNativeInput} onPointer={sendNativePointer} />}
           </div>
         </section>
 
         <section className="panel chat-panel">
           <div className="panel-header">
-            <div className="panel-title"><span className="zone-label">C</span><div><strong>攻略问答</strong><small>自动附带 A 区当前画面</small></div></div>
-            <button className="icon-button" onClick={resetConversation} disabled={messages.length === 0} title="清空对话">清空</button>
+            <div className="panel-title chat-title"><span className="copilot-mark">✦</span><div><strong>COPILOT</strong><small>assistant.chat · current context</small></div></div>
+            <button className="icon-button" onClick={resetConversation} disabled={messages.length === 0} title="新建会话">＋</button>
           </div>
           <div className="message-list">
             {messages.length === 0 ? (
               <div className="empty-chat">
-                <span className="empty-rune">?</span><strong>问问当前局面该怎么走</strong>
-                <p>AI 会结合左侧游戏画面回答，也会标出高风险操作。</p>
+                <span className="empty-rune">✦</span><strong>询问当前上下文</strong>
+                <p>助手会读取当前终端内容，并标记有风险的操作。</p>
                 <div className="suggestions">{['这张卷轴能安全鉴定吗？', '分析当前角色状态', '下一步最稳妥的行动'].map(item => <button key={item} onClick={() => setQuestion(item)}>{item}</button>)}</div>
               </div>
             ) : messages.map(message => (
@@ -1027,18 +1254,21 @@ function App() {
             <div ref={chatEndRef} />
           </div>
           <div className="composer-wrap">
-            <div className="zone-label composer-label">D</div>
             <div className="composer">
               <textarea value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendQuestion() }
-              }} placeholder="询问攻略、物品用途或下一步行动…" aria-label="攻略问题输入框" />
+              }} placeholder="在当前上下文中提问…" aria-label="攻略问题输入框" />
               <div className="composer-footer"><span>Enter 发送 · Shift+Enter 换行</span><button onClick={sendQuestion} disabled={!question.trim() || busy !== ''}>↑</button></div>
             </div>
           </div>
         </section>
-      </main>
+        </main>
+      </div>
 
-      <footer className="statusbar"><span>{nativeGame.active ? '内置结构化原生引擎 · 固定地图 · 窗口缩放不触碰游戏核心' : '兼容终端回退模式 · 游戏核心未修改'}</span><span>DeepSeek · Wails 3 · 本地缓存</span></footer>
+      <footer className="statusbar">
+        <div><span className="status-branch">⑂ main*</span><span>↻</span><span className={gameStatus.running ? 'status-running' : ''}>{gameStatus.running ? '● 运行中' : '○ 已停止'}</span></div>
+        <div><span>Ln 1, Col 1</span><span>UTF-8</span><span>LF</span><span>NetHack</span><span>{config.hasAPIKey ? 'AI Ready' : 'AI Offline'}</span></div>
+      </footer>
 
       {controlsOpen && (
         <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setControlsOpen(false)}>
@@ -1099,6 +1329,11 @@ function App() {
               <label className="wide"><span>NetHack 可执行程序</span><div className="path-row"><input value={gameDraft.executable} onChange={event => setGameDraft({...gameDraft, executable: event.target.value})} placeholder="/path/to/nethack" /><button onClick={chooseExecutable} disabled={gameBusy !== ''}>{gameBusy === 'choose' ? '选择中…' : '浏览'}</button></div></label>
               <label className="wide"><span>启动参数</span><input value={gameDraft.arguments} onChange={event => setGameDraft({...gameDraft, arguments: event.target.value})} placeholder="可选，以空格分隔" /></label>
               <label className="wide"><span>工作目录</span><input value={gameDraft.workingDirectory} onChange={event => setGameDraft({...gameDraft, workingDirectory: event.target.value})} placeholder="留空则使用可执行程序所在目录" /></label>
+              <label><span>角色名称</span><input value={gameDraft.playerName} onChange={event => setGameDraft({...gameDraft, playerName: event.target.value})} placeholder="Companion" /></label>
+              <label><span>职业</span><select value={gameDraft.role} onChange={event => setGameDraft({...gameDraft, role: event.target.value})}><option value="">Wizard</option>{ROLES.map(role => <option key={role}>{role}</option>)}</select></label>
+              <label><span>种族</span><select value={gameDraft.race} onChange={event => setGameDraft({...gameDraft, race: event.target.value})}><option value="">human</option>{RACES.map(race => <option key={race}>{race}</option>)}</select></label>
+              <label><span>性别</span><select value={gameDraft.gender} onChange={event => setGameDraft({...gameDraft, gender: event.target.value})}><option value="">male</option>{GENDERS.map(gender => <option key={gender}>{gender}</option>)}</select></label>
+              <label><span>阵营</span><select value={gameDraft.alignment} onChange={event => setGameDraft({...gameDraft, alignment: event.target.value})}><option value="">neutral</option>{ALIGNMENTS.map(alignment => <option key={alignment}>{alignment}</option>)}</select></label>
             </div>
             <div className="game-discovery">
               <div className="discovery-summary"><strong>{gameDiscovery.message}</strong><span>客户端目录：{gameDiscovery.managedDirectory || '自动选择本机配置目录'}</span></div>
@@ -1122,6 +1357,18 @@ function App() {
             <div className="modal-header"><div><strong>清除翻译缓存</strong><span>当前共有 {cacheEntries} 条缓存记录</span></div><button onClick={() => setCacheConfirmOpen(false)} aria-label="关闭">×</button></div>
             <p className="cache-confirm-copy">确定要清除全部翻译缓存吗？清除后，相同游戏内容需要重新调用 AI 翻译并消耗 Token。游戏存档、客户端设置和攻略对话不会受到影响。</p>
             <div className="modal-actions"><button className="ghost-button" onClick={() => setCacheConfirmOpen(false)}>取消</button><button className="danger-button" onClick={clearCache}>确认清除</button></div>
+          </section>
+        </div>
+      )}
+
+      {gameHistoryOpen && (
+        <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setGameHistoryOpen(false)}>
+          <section className="settings-modal history-modal" role="dialog" aria-modal="true" aria-label="NetHack 消息历史">
+            <div className="modal-header"><div><strong>消息历史</strong><span>最近 {nativeGame.messages.length} 条游戏消息</span></div><button onClick={() => setGameHistoryOpen(false)} aria-label="关闭">×</button></div>
+            <div className="history-list">{nativeGame.messages.length
+              ? nativeGame.messages.map((message, index) => <div key={`${index}-${message}`}><span>{String(index + 1).padStart(3, '0')}</span><p>{message}</p></div>)
+              : <p className="history-empty">还没有游戏消息</p>}</div>
+            <div className="modal-actions"><button className="accent-button" onClick={() => setGameHistoryOpen(false)}>关闭</button></div>
           </section>
         </div>
       )}

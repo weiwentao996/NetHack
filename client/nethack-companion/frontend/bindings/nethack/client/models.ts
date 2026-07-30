@@ -41,6 +41,11 @@ export interface GameConfig {
     "executable": string;
     "arguments": string;
     "workingDirectory": string;
+    "playerName": string;
+    "role": string;
+    "race": string;
+    "gender": string;
+    "alignment": string;
 }
 
 export interface GameDiscovery {

@@ -22,12 +22,18 @@ tasks:
   game:build:
     summary: Builds NetHack from the parent source tree into the managed client directory
     cmds:
-      - ./scripts/build-game-into-client.sh
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-game-into-client.ps1
+        platforms: [windows]
+      - cmd: ./scripts/build-game-into-client.sh
+        platforms: [darwin, linux]
 
   engine:build:
     summary: Builds the structured libnh engine helper for the current desktop platform
     cmds:
-      - ./scripts/build-native-engine.sh
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-native-engine.ps1
+        platforms: [windows]
+      - cmd: ./scripts/build-native-engine.sh
+        platforms: [darwin, linux]
 
   build:
     summary: Builds the application
