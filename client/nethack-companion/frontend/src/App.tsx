@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent} from 'react'
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode} from 'react'
 import {Events} from '@wailsio/runtime'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
@@ -434,8 +434,8 @@ function NativeGameSurface({model, translatedGrid, onInput, onPointer}: {model: 
         })}</div>)}
       </div>
       <div className="native-status"><div>{translatedGrid ? frame.status1 || '\u00a0' : renderNativeStatusLine(model, statusSegments[0])}</div><div>{translatedGrid ? frame.status2 || '\u00a0' : renderNativeStatusLine(model, statusSegments[1])}</div></div>
-      {(overlayLines || choiceInput || (model.menu && model.input?.kind === 'menu')) && <div className="native-overlay">
-        {overlayLines ? <div className="native-document">{overlayLines.map((line, index) => {
+      {(overlayLines || choiceInput || (model.menu && model.input?.kind === 'menu')) && <div className="native-overlay" onClick={() => overlayLines && onInput('\x1b')}>
+        {overlayLines ? <div className="native-document" role="dialog" aria-label="NetHack 提示" onClick={event => event.stopPropagation()}><button className="native-document-close" type="button" aria-label="关闭提示" title="关闭" onClick={() => onInput('\x1b')}>×</button>{overlayLines.map((line, index) => {
           const sourceLine = model.textLines[index]
           return <div key={index} {...nativeTextAppearance(sourceLine?.attr || 0, sourceLine?.color ?? 8)}>{typeof line === 'string' ? line || '\u00a0' : line.text || '\u00a0'}</div>
         })}</div> : choiceInput ? <div className="native-choice" role="dialog" aria-label={choicePrompt}>
@@ -483,6 +483,92 @@ const DEMO_TRANSLATION = [
   'Wei，唤魔师             力:10 敏:13 体:12 智:18 感:9 魅:10',
   '地牢层:2  金币:21  生命:12(12) 法力:8(8) 护甲:8  经验:1  回合:184',
 ].join('\n')
+
+const SESSION_CONTROLLER_SOURCE = `import {EventEmitter} from 'node:events'
+import type {Logger} from './logging'
+import type {SessionStore} from './session_store'
+
+export type SessionState = 'starting' | 'ready' | 'stopping' | 'closed'
+
+export interface SessionSnapshot {
+  id: string
+  processId: number
+  state: SessionState
+  connectedAt: number
+  lastActivityAt: number
+}
+
+interface RuntimeSession {
+  processId: number
+  state: SessionState
+  connectedAt: number
+  lastActivityAt: number
+}
+
+export class SessionController extends EventEmitter {
+  private readonly sessions = new Map<string, RuntimeSession>()
+
+  public constructor(
+    private readonly store: SessionStore,
+    private readonly logger: Logger,
+  ) {
+    super()
+  }
+
+  public async attach(sessionId: string): Promise<SessionSnapshot> {
+    const persisted = await this.store.load(sessionId)
+    if (!persisted) {
+      throw new Error('Unknown session: ' + sessionId)
+    }
+
+    const now = Date.now()
+    const session: RuntimeSession = {
+      processId: persisted.processId,
+      state: 'ready',
+      connectedAt: now,
+      lastActivityAt: now,
+    }
+
+    this.sessions.set(sessionId, session)
+    this.logger.info('session attached', {sessionId, pid: session.processId})
+    this.emit('session:ready', sessionId)
+    return this.snapshot(sessionId, session)
+  }
+
+  public receive(sessionId: string, payload: Uint8Array): void {
+    const session = this.sessions.get(sessionId)
+    if (!session || session.state !== 'ready') return
+
+    session.lastActivityAt = Date.now()
+    this.emit('session:data', sessionId, payload)
+  }
+
+  public list(): SessionSnapshot[] {
+    return [...this.sessions.entries()].map(([id, session]) =>
+      this.snapshot(id, session),
+    )
+  }
+
+  private snapshot(id: string, session: RuntimeSession): SessionSnapshot {
+    return {id, ...session}
+  }
+}`
+
+const TYPESCRIPT_TOKEN_PATTERN = /(\/\/.*$)|(`[^`]*`|'[^']*'|"[^"]*")|\b(import|from|export|type|interface|class|private|readonly|async|await|return|if|else|const|let|new|throw|extends|implements|public|void|boolean|string|number)\b|\b([A-Z][A-Za-z0-9_]*)\b|\b(\d+)\b/g
+
+function highlightTypeScriptLine(line: string) {
+  const output: ReactNode[] = []
+  let cursor = 0
+  for (const match of line.matchAll(TYPESCRIPT_TOKEN_PATTERN)) {
+    const index = match.index || 0
+    if (index > cursor) output.push(line.slice(cursor, index))
+    const tokenClass = match[1] ? 'comment' : match[2] ? 'string' : match[3] ? 'keyword' : match[4] ? 'type' : 'number'
+    output.push(<span className={`token-${tokenClass}`} key={`${index}-${match[0]}`}>{match[0]}</span>)
+    cursor = index + match[0].length
+  }
+  if (cursor < line.length) output.push(line.slice(cursor))
+  return output.length ? output : '\u00a0'
+}
 
 const LANGUAGES = ['简体中文', '繁體中文', '日本語', '한국어', 'English', 'Español', 'Deutsch', 'Français']
 const ROLES = ['Archeologist', 'Barbarian', 'Caveman', 'Healer', 'Knight', 'Monk', 'Priest', 'Ranger', 'Rogue', 'Samurai', 'Tourist', 'Valkyrie', 'Wizard']
@@ -638,6 +724,7 @@ function alignTranslationToGrid(source: string, translated: string, columns: num
 }
 
 function App() {
+  const [activeEditor, setActiveEditor] = useState<'game' | 'source'>('game')
   const [gameContent, setGameContent] = useState(DEMO_GAME)
   const [nativeGame, setNativeGame] = useState<NativeGameModel>(emptyNativeGame)
   const [translation, setTranslation] = useState(DEMO_TRANSLATION)
@@ -1276,6 +1363,11 @@ function App() {
     setNotice('对话记录已清空')
   }
 
+  const openGameEditor = () => {
+    setActiveEditor('game')
+    window.requestAnimationFrame(() => nativeHostRef.current?.focus())
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1285,7 +1377,7 @@ function App() {
         </nav>
         <div className="window-title">
           <span className={gameStatus.running ? 'title-run-dot running' : 'title-run-dot'} />
-          dungeon-workspace
+          {activeEditor === 'source' ? 'session_controller.ts - dungeon-workspace' : 'dungeon-workspace'}
         </div>
         <div className="top-actions">
           <span className={`connection ${config.hasAPIKey ? 'ready' : ''}`}><i />{config.hasAPIKey ? `${config.model} 已配置` : 'DeepSeek 未配置'}</span>
@@ -1311,8 +1403,9 @@ function App() {
           <div className="sidebar-heading"><span>资源管理器</span><button title="更多操作" aria-label="更多操作">…</button></div>
           <div className="workspace-name"><span>⌄</span><strong>NETHACK WORKSPACE</strong></div>
           <div className="file-tree">
-            <button className="selected" onClick={() => nativeHostRef.current?.focus()}><span className="file-icon nh-file">@</span><span>game.nh</span><i>{gameStatus.running ? 'M' : ''}</i></button>
-            <button onClick={() => document.querySelector<HTMLElement>('.translation-panel')?.scrollIntoView({block: 'nearest'})}><span className="file-icon md-file">M↓</span><span>translation.md</span><i>{translating ? '●' : ''}</i></button>
+            <button className={activeEditor === 'game' ? 'selected' : ''} onClick={openGameEditor}><span className="file-icon nh-file">@</span><span>game.nh</span><i>{gameStatus.running ? 'M' : ''}</i></button>
+            <button className={activeEditor === 'source' ? 'selected' : ''} onClick={() => setActiveEditor('source')}><span className="file-icon ts-file">TS</span><span>session_controller.ts</span></button>
+            <button onClick={() => { openGameEditor(); window.requestAnimationFrame(() => document.querySelector<HTMLElement>('.translation-panel')?.scrollIntoView({block: 'nearest'})) }}><span className="file-icon md-file">M↓</span><span>translation.md</span><i>{translating ? '●' : ''}</i></button>
             <button onClick={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()}><span className="file-icon chat-file">AI</span><span>assistant.chat</span><i>{messages.length || ''}</i></button>
             <button onClick={() => setGameSettingsOpen(true)}><span className="file-icon config-file">{ }</span><span>launch.json</span></button>
           </div>
@@ -1320,13 +1413,13 @@ function App() {
           <div className="sidebar-section"><span>›</span><strong>时间线</strong></div>
           <div className="explorer-runtime">
             <span>运行环境</span>
-            <strong>{nativeGame.active ? 'Native UI' : 'Terminal'}</strong>
-            <small>{gameStatus.running ? `process ${gameStatus.pid}` : 'no active process'}</small>
+            <strong>{activeEditor === 'source' ? 'TypeScript 5.7' : nativeGame.active ? 'Native UI' : 'Terminal'}</strong>
+            <small>{activeEditor === 'source' ? 'workspace indexed' : gameStatus.running ? `process ${gameStatus.pid}` : 'no active process'}</small>
           </div>
         </aside>
 
         <main className="workspace">
-        <section className="panel original-panel">
+        <section className={`panel original-panel${activeEditor === 'source' ? ' workspace-panel-hidden' : ''}`} aria-hidden={activeEditor === 'source'}>
           <div className="panel-header">
             <div className="panel-title"><span className="tab-file-icon nh-file">@</span><div><strong>game.nh</strong><small>src / session / {gameStatus.message}</small></div></div>
             <div className="panel-tools game-tools">
@@ -1345,7 +1438,7 @@ function App() {
           </div>
         </section>
 
-        <section className="panel translation-panel">
+        <section className={`panel translation-panel${activeEditor === 'source' ? ' workspace-panel-hidden' : ''}`} aria-hidden={activeEditor === 'source'}>
           <div className="panel-header">
             <div className="panel-title"><span className="tab-file-icon md-file">M↓</span><div><strong>translation.md</strong><small>{translationMeta} · cache {cacheEntries}</small></div></div>
             <div className="panel-tools translation-tools">
@@ -1396,12 +1489,24 @@ function App() {
             </div>
           </div>
         </section>
+
+        {activeEditor === 'source' && <section className="panel code-panel" aria-label="session_controller.ts 代码编辑器">
+          <div className="panel-header code-tabbar">
+            <div className="panel-title"><span className="tab-file-icon ts-file">TS</span><div><strong>session_controller.ts</strong><small>src / runtime / session_controller.ts</small></div></div>
+            <div className="code-actions"><span>TypeScript</span><button title="拆分编辑器" aria-label="拆分编辑器">▥</button><button title="更多操作" aria-label="更多操作">…</button></div>
+          </div>
+          <div className="code-breadcrumbs"><span>src</span><b>›</b><span>runtime</span><b>›</b><span className="ts-file">TS</span><span>session_controller.ts</span><b>›</b><span>SessionController</span></div>
+          <div className="code-editor" tabIndex={0}>
+            <div className="code-lines">{SESSION_CONTROLLER_SOURCE.split('\n').map((line, index) => <div className="code-line" key={index}><span className="line-number">{index + 1}</span><code>{highlightTypeScriptLine(line)}</code></div>)}</div>
+            <aside className="code-minimap" aria-hidden="true">{SESSION_CONTROLLER_SOURCE.split('\n').slice(0, 44).map((line, index) => <i key={index} style={{width: `${Math.max(8, Math.min(92, line.trim().length * 1.4))}%`}} />)}</aside>
+          </div>
+        </section>}
         </main>
       </div>
 
       <footer className="statusbar">
         <div><span className="status-branch">⑂ main*</span><span>↻</span><span className={gameStatus.running ? 'status-running' : ''}>{gameStatus.running ? '● 运行中' : '○ 已停止'}</span></div>
-        <div><span>Ln 1, Col 1</span><span>UTF-8</span><span>LF</span><span>NetHack</span><span>{config.hasAPIKey ? 'AI Ready' : 'AI Offline'}</span></div>
+        <div><span>{activeEditor === 'source' ? 'Ln 32, Col 18' : 'Ln 1, Col 1'}</span><span>UTF-8</span><span>LF</span><span>{activeEditor === 'source' ? 'TypeScript' : 'NetHack'}</span><span>{config.hasAPIKey ? 'AI Ready' : 'AI Offline'}</span></div>
       </footer>
 
       {controlsOpen && (
