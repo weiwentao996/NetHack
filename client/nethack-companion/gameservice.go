@@ -230,6 +230,9 @@ func (s *GameService) StartGame(input GameConfig, columns, rows int) (GameStatus
 	command := terminal.CommandContext(ctx, resolved, gameArguments(input)...)
 	command.Dir = input.WorkingDirectory
 	command.Env = terminalEnvironment(input.WorkingDirectory)
+	// Note: no CREATE_NO_WINDOW here. The ConPTY used by go-pty needs the
+	// child to own a console; a windowless process loses the pseudo-console
+	// data stream entirely. ConPTY itself never shows a window.
 	if err := command.Start(); err != nil {
 		cancel()
 		_ = terminal.Close()
@@ -288,6 +291,7 @@ func (s *GameService) startNativeGame(input GameConfig, engine string) (GameStat
 	command := exec.CommandContext(ctx, engine, engineArguments...)
 	command.Dir = input.WorkingDirectory
 	command.Env = terminalEnvironment(input.WorkingDirectory)
+	command.SysProcAttr = hideConsoleWindow(command.SysProcAttr)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		cancel()
