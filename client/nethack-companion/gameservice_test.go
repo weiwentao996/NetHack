@@ -216,6 +216,15 @@ func TestNativePlayerNameUsesExplicitUser(t *testing.T) {
 	if got := gameArguments(explicit); len(got) != 2 || got[1] != "-uGrace-Rogue-human-female-chaotic" {
 		t.Fatalf("explicit player argument was not preserved: %#v", got)
 	}
+	if hasNativePlayerSelection(GameConfig{}) {
+		t.Fatal("empty native config should use NetHack's original player selection")
+	}
+	if !hasNativePlayerSelection(profile) {
+		t.Fatal("configured native profile was not detected")
+	}
+	if !hasNativePlayerSelection(GameConfig{Arguments: "-X -uAda"}) {
+		t.Fatal("explicit -u argument was not detected")
+	}
 }
 
 func TestNativeRuntimeReady(t *testing.T) {

@@ -281,7 +281,11 @@ func (s *GameService) StartGame(input GameConfig, columns, rows int) (GameStatus
 
 func (s *GameService) startNativeGame(input GameConfig, engine string) (GameStatus, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	command := exec.CommandContext(ctx, engine, nativePlayerName(input))
+	var engineArguments []string
+	if hasNativePlayerSelection(input) {
+		engineArguments = append(engineArguments, nativePlayerName(input))
+	}
+	command := exec.CommandContext(ctx, engine, engineArguments...)
 	command.Dir = input.WorkingDirectory
 	command.Env = terminalEnvironment(input.WorkingDirectory)
 	stdout, err := command.StdoutPipe()
@@ -755,6 +759,16 @@ func nativePlayerName(config GameConfig) string {
 	alignment := firstNonEmpty(config.Alignment, "neutral")
 	name = strings.NewReplacer(" ", "_", "-", "_").Replace(name)
 	return strings.Join([]string{name, role, race, gender, alignment}, "-")
+}
+
+func hasNativePlayerSelection(config GameConfig) bool {
+	for _, argument := range strings.Fields(config.Arguments) {
+		if strings.HasPrefix(argument, "-u") && len(argument) > 2 {
+			return true
+		}
+	}
+	return config.PlayerName != "" || config.Role != "" || config.Race != "" ||
+		config.Gender != "" || config.Alignment != ""
 }
 
 func gameArguments(config GameConfig) []string {

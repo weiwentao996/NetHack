@@ -28,9 +28,12 @@ static int window_types[256];
 static char *message_history[ENGINE_HISTORY_LIMIT];
 static size_t message_history_count;
 static size_t message_history_cursor;
+static char current_message[COLBUFSZ * 2];
 
 typedef struct engine_menu_entry {
     anything identifier;
+    glyph_info glyph;
+    int has_glyph;
     char accelerator;
     char group_accelerator;
     int attr;
@@ -237,6 +240,23 @@ read_key(void)
 }
 
 static void
+emit_input_update(const char *value)
+{
+    fputs("{\"type\":\"input\",\"action\":\"update\",\"value\":",
+          stdout);
+    json_string(value);
+    event_end();
+}
+
+static void
+emit_live_message(const char *value)
+{
+    fputs("{\"type\":\"message\",\"text\":", stdout);
+    json_string(value);
+    event_end();
+}
+
+static void
 read_line(char *buffer, size_t capacity)
 {
     size_t used = 0;
@@ -248,23 +268,77 @@ read_line(char *buffer, size_t capacity)
         ch = read_key();
         if (ch == '\r' || ch == '\n')
             break;
-        if (ch == '\b' || ch == 0x7f) {
+        if (ch == '\b') {
             if (used)
                 --used;
+        } else if (ch == 0x15 || ch == 0x7f) {
+            used = 0;
         } else if (ch == '\033') {
-            buffer[0] = '\033';
-            used = 1;
-            break;
-        } else if (used + 1 < capacity) {
+            if (used) {
+                used = 0;
+            } else {
+                buffer[0] = '\033';
+                used = 1;
+                break;
+            }
+        } else if (ch >= ' ' && ch != 0x7f
+                   && used + 1 < capacity && used < COLNO - 1) {
             buffer[used++] = (char) ch;
         }
         buffer[used] = '\0';
-        fputs("{\"type\":\"input\",\"action\":\"update\",\"value\":",
-              stdout);
-        json_string(buffer);
-        event_end();
+        emit_input_update(buffer);
     }
     buffer[used] = '\0';
+}
+
+static int
+read_extended_command(void)
+{
+    char typed[BUFSZ];
+    char display[BUFSZ];
+    size_t used = 0;
+    int ch, *matches = NULL, match_count;
+
+    typed[0] = '\0';
+    for (;;) {
+        ch = read_key();
+        if (ch == '\r' || ch == '\n')
+            break;
+        if (ch == '\b') {
+            if (used)
+                --used;
+        } else if (ch == 0x15 || ch == 0x7f) {
+            used = 0;
+        } else if (ch == '\033') {
+            if (used)
+                used = 0;
+            else
+                return -1;
+        } else if (ch >= ' ' && ch != 0x7f
+                   && used + 1 < sizeof typed && used < COLNO - 1) {
+            typed[used++] = (char) ch;
+        }
+        typed[used] = '\0';
+        Strcpy(display, typed);
+        match_count = typed[0]
+                          ? extcmds_match(typed, ECM_NOFLAGS, &matches)
+                          : 0;
+        if (match_count == 1) {
+            struct ext_func_tab *entry = extcmds_getentry(matches[0]);
+            if (entry && entry->ef_txt)
+                Strcpy(display, entry->ef_txt);
+        }
+        emit_input_update(display);
+    }
+
+    if (!typed[0])
+        return -1;
+    match_count = extcmds_match(typed, ECM_NOFLAGS, &matches);
+    if (match_count == 1)
+        return matches[0];
+    match_count = extcmds_match(typed, ECM_IGNOREAC | ECM_EXACTMATCH,
+                                &matches);
+    return match_count == 1 ? matches[0] : -1;
 }
 
 static void
@@ -402,9 +476,12 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
     } else if (!strcmp(name, "shim_exit_nhwindows")) {
         iflags.window_inited = FALSE;
     } else if (!strcmp(name, "shim_player_selection")) {
-        /* Role/race/gender/alignment are supplied in the player suffix. */
+        if (!genl_player_setup(24))
+            nh_terminate(EXIT_SUCCESS);
     } else if (!strcmp(name, "shim_askname")) {
-        /* The host always supplies a non-generic player name. */
+        emit_input_request("line", "Who are you?", "", 0);
+        read_line(svp.plname, sizeof svp.plname);
+        finish_input();
     } else if (!strcmp(name, "shim_create_nhwindow")) {
         int window_type = va_arg(args, int);
         int window = next_window_id++;
@@ -419,6 +496,13 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         event_end();
     } else if (!strcmp(name, "shim_clear_nhwindow")) {
         int window = va_arg(args, int);
+
+        if (window >= 0
+            && window < (int) (sizeof window_types / sizeof window_types[0])
+            && window_types[window] == NHW_MESSAGE) {
+            current_message[0] = '\0';
+            emit_live_message("");
+        }
 
         fprintf(stdout,
                 "{\"type\":\"window\",\"action\":\"clear\","
@@ -473,8 +557,29 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         event_end();
         if (window >= 0
             && window < (int) (sizeof window_types / sizeof window_types[0])
-            && window_types[window] == NHW_MESSAGE)
+            && window_types[window] == NHW_MESSAGE) {
+            size_t current_length = strlen(current_message);
+            size_t text_length = text ? strlen(text) : 0;
+
             remember_message(text);
+            if (current_length && text_length
+                && current_length + 2 + text_length >= COLNO) {
+                emit_live_message(current_message);
+                emit_input_request("more", "--More--", "", 0);
+                (void) read_key();
+                finish_input();
+                current_message[0] = '\0';
+                current_length = 0;
+            }
+            if (text_length) {
+                if (current_length)
+                    Strcat(current_message, "  ");
+                (void) strncat(current_message, text,
+                               sizeof current_message
+                                   - strlen(current_message) - 1);
+            }
+            emit_live_message(current_message);
+        }
     } else if (!strcmp(name, "shim_display_file")) {
         const char *filename = va_arg(args, const char *);
         int complain = va_arg(args, int);
@@ -535,7 +640,6 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         const glyph_info *glyph = va_arg(args, const glyph_info *);
         const glyph_info *background = va_arg(args, const glyph_info *);
 
-        (void) background;
         fprintf(stdout,
                 "{\"type\":\"glyph\",\"window\":%d,\"x\":%d,"
                 "\"y\":%d,\"glyph\":%d,\"ttyChar\":%d,"
@@ -547,7 +651,7 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                 glyph ? glyph->gm.customcolor : 0,
                 glyph ? glyph->gm.tileidx : -1,
                 glyph ? glyph->gm.glyphflags : 0,
-                glyph ? glyph->framecolor : 0);
+                background ? background->framecolor : NO_COLOR);
         event_end();
     } else if (!strcmp(name, "shim_raw_print")
                || !strcmp(name, "shim_raw_print_bold")) {
@@ -581,10 +685,13 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         unsigned int flags = va_arg(args, unsigned int);
         engine_menu_entry *entry = append_menu_entry(window);
 
-        (void) glyph;
         if (entry) {
             if (identifier)
                 entry->identifier = *identifier;
+            if (glyph) {
+                entry->glyph = *glyph;
+                entry->has_glyph = glyph->glyph != NO_GLYPH;
+            }
             entry->accelerator = (char) accelerator;
             entry->group_accelerator = (char) group_accelerator;
             entry->attr = attr;
@@ -620,12 +727,22 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                         "{\"index\":%lu,\"selectable\":%s,"
                         "\"accelerator\":%d,\"groupAccelerator\":%d,"
                         "\"attr\":%d,\"color\":%d,\"flags\":%u,"
+                        "\"glyph\":%d,\"ttyChar\":%d,"
+                        "\"glyphColor\":%d,\"glyphCustomColor\":%u,"
+                        "\"glyphTile\":%d,\"glyphFlags\":%u,"
                         "\"text\":",
                         (unsigned long) index,
                         entry->identifier.a_void ? "true" : "false",
                         (unsigned char) entry->accelerator,
                         (unsigned char) entry->group_accelerator,
-                        entry->attr, entry->color, entry->flags);
+                        entry->attr, entry->color, entry->flags,
+                        entry->has_glyph ? entry->glyph.glyph : -1,
+                        entry->has_glyph ? entry->glyph.ttychar : 0,
+                        entry->has_glyph ? entry->glyph.gm.sym.color
+                                         : NO_COLOR,
+                        entry->has_glyph ? entry->glyph.gm.customcolor : 0,
+                        entry->has_glyph ? entry->glyph.gm.tileidx : -1,
+                        entry->has_glyph ? entry->glyph.gm.glyphflags : 0);
                 json_string(entry->text);
                 putchar('}');
             }
@@ -640,6 +757,8 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         const char *label = va_arg(args, const char *);
         const char *format = va_arg(args, const char *);
         int enabled = va_arg(args, int);
+
+        genl_status_enablefield(field, label, format, enabled);
 
         fprintf(stdout,
                 "{\"type\":\"status\",\"action\":\"enable\","
@@ -709,21 +828,9 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         read_line(buffer, BUFSZ);
         finish_input();
     } else if (!strcmp(name, "shim_get_ext_cmd")) {
-        char command[BUFSZ];
-        int *matches = NULL;
-        int match_count;
-
         emit_input_request("line", "Extended command (#)", "", 0);
-        read_line(command, sizeof command);
+        *((int *) ret_ptr) = read_extended_command();
         finish_input();
-        (void) mungspaces(command);
-        match_count = command[0] == '\0' || command[0] == '\033'
-                          ? -1
-                          : extcmds_match(command,
-                                          ECM_IGNOREAC | ECM_EXACTMATCH,
-                                          &matches);
-        *((int *) ret_ptr) = match_count == 1 ? matches[0] : -1;
-        free(matches);
     } else if (!strcmp(name, "shim_doprev_message")) {
         fputs("{\"type\":\"history\",\"action\":\"show\"", stdout);
         event_end();
@@ -734,7 +841,8 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         const char *message = va_arg(args, const char *);
 
         (void) how;
-        emit_input_request("choice", message, "", letter);
+        emit_live_message(message);
+        emit_input_request("more", message, "", letter);
         *((char *) ret_ptr) = (char) read_key();
         finish_input();
     } else if (!strcmp(name, "shim_select_menu")) {
@@ -969,16 +1077,19 @@ main(int argc, char **argv)
 {
     char player_arg[512];
     char *game_argv[3];
-    const char *player;
-
-    player = argc >= 2 ? argv[1] : "Companion-Wizard-human-male-neutral";
-    snprintf(player_arg, sizeof player_arg, "-u%s", player);
+    int game_argc = 1;
 
     game_argv[0] = "nethack-companion-engine";
-    game_argv[1] = player_arg;
-    game_argv[2] = NULL;
+    if (argc >= 2 && argv[1] && argv[1][0]) {
+        snprintf(player_arg, sizeof player_arg, "-u%s", argv[1]);
+        game_argv[1] = player_arg;
+        game_argv[2] = NULL;
+        game_argc = 2;
+    } else {
+        game_argv[1] = NULL;
+    }
 
     setvbuf(stdout, NULL, _IONBF, 0);
     shim_graphics_set_callback(bridge_callback);
-    return nhmain(2, game_argv);
+    return nhmain(game_argc, game_argv);
 }

@@ -74,21 +74,21 @@ button:disabled { opacity: .4; cursor: default; }
 .game-stage:focus-visible { box-shadow: inset 0 0 0 1px #55784d; }
 .game-terminal { min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f0c; user-select: text; }
 .terminal-hidden { visibility: hidden; pointer-events: none; }
-.native-game-surface { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; color: #d8e0da; background: #0a0f0c; padding: 5px 9px 7px; font: min(1.8cqw, 3cqh, 14px)/1.08 "SFMono-Regular", Consolas, "Liberation Mono", monospace; user-select: none; }
+.native-game-surface { position: absolute; inset: 0; display: grid; grid-template-rows: 1.08em 22.68em 2.16em; align-content: center; overflow: hidden; color: #d8e0da; background: #0a0f0c; padding: 5px 9px 7px; font: min(1.8cqw, 3.85cqh, 14px)/1.08 "SFMono-Regular", Consolas, "Liberation Mono", monospace; user-select: none; }
 .translation-stage .native-game-surface { color: #b8d9b4; background: #0b110d; }
-.native-map { align-self: center; justify-self: center; width: 80ch; height: 22.68em; overflow: hidden; }
+.native-map { align-self: start; justify-self: center; width: 80ch; height: 22.68em; overflow: hidden; }
 .native-map-row { width: 80ch; height: 1.08em; white-space: nowrap; }
 .native-cell { display: inline-block; width: 1ch; height: 1.08em; text-align: center; }
 .native-cell.cursor { color: #0a0f0c !important; background: #9ee27f; }
 .native-cell.pointer-ready { cursor: crosshair; }
 .native-cell.pointer-ready:hover { color: #0a0f0c !important; background: #d9b96e; }
-.native-status { width: min(100%, 80ch); min-height: 3.24em; justify-self: center; overflow: hidden; white-space: pre; line-height: 1.08; }
+.native-status { width: min(100%, 80ch); height: 2.16em; justify-self: center; overflow: hidden; white-space: pre; line-height: 1.08; }
 .native-status > div { height: 1.08em; overflow: hidden; text-overflow: clip; }
 .native-status-field { border-radius: 2px; }
 .native-status-field.change-up { background: rgba(84, 151, 81, .24); }
 .native-status-field.change-down { background: rgba(190, 80, 69, .28); }
-.native-vitals { background: linear-gradient(90deg, rgba(90, 146, 75, .22) 0 var(--hp), transparent var(--hp) 100%); }
-.native-message { color: #d8c887; }
+.native-status-field.hitpoint-title { background: linear-gradient(90deg, rgba(137,209,133,.38) 0 var(--hp), transparent var(--hp) 100%); }
+.native-message { width: min(100%, 80ch); height: 1.08em; justify-self: center; overflow: hidden; color: #d8c887; white-space: pre; line-height: 1.08; text-overflow: clip; }
 .translation-stage .native-message { color: #b8d9b4; }
 .native-overlay { position: absolute; inset: 8px; display: grid; place-items: center; overflow: hidden; background: rgba(5, 8, 6, .88); }
 .native-document, .native-menu, .native-choice { max-width: min(78ch, 96%); max-height: 96%; overflow: auto; border: 1px solid #35443a; border-radius: 7px; background: #101612; padding: 1em 1.25em; box-shadow: 0 14px 55px rgba(0,0,0,.48); font-size: .9em; line-height: 1.25; white-space: pre-wrap; scrollbar-color: #44584a transparent; }
@@ -99,6 +99,7 @@ button:disabled { opacity: .4; cursor: default; }
 .native-menu button.selected { border-color: #79a66d; color: #eff9ed; background: #243525; box-shadow: inset 2px 0 #9ee27f; }
 .native-menu button span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .native-menu button em { flex: 0 0 auto; color: var(--green); font-style: normal; }
+.native-menu-glyph { flex: 0 0 auto !important; width: 1ch; font-family: "SFMono-Regular", Consolas, monospace; text-align: center; }
 .native-menu kbd { flex: 0 0 auto; display: inline-grid; place-items: center; width: 1.8em; height: 1.6em; border: 1px solid #4d6252; border-radius: 3px; color: #aee28e; background: #0c120e; font: inherit; }
 .native-menu-note { grid-column: 1 / -1; color: #748078; font-size: .85em; }
 .native-menu-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: .5em; margin-top: .45em; }
@@ -109,6 +110,9 @@ button:disabled { opacity: .4; cursor: default; }
 .native-choice button:hover, .native-choice button.selected { border-color: #79a66d; color: #eff9ed; background: #243525; }
 .native-choice kbd { display: inline-grid; place-items: center; width: 1.8em; height: 1.6em; border: 1px solid #4d6252; border-radius: 3px; color: #aee28e; background: #0c120e; font: inherit; }
 .native-choice em { color: #91a395; font-size: .8em; font-style: normal; }
+.native-attribute.inverse { color: #1e1e1e !important; background: #d4d4d4; }
+.native-attribute.blink, .native-status-field.blink { animation: native-blink 1s steps(1, end) infinite; }
+@keyframes native-blink { 50% { opacity: 0; } }
 .game-terminal .xterm { width: 100%; height: 100%; overflow: hidden !important; padding: 10px 12px; scrollbar-width: none !important; }
 .game-terminal .xterm::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 .game-terminal .xterm-viewport { overflow: hidden !important; scrollbar-width: none !important; }
@@ -334,6 +338,7 @@ body { background: var(--bg); }
 @media (max-width: 520px) {
   .topbar { padding: 0 7px; }.connection { display: none; }.top-actions { gap: 2px; }
   .activity-bar { display: none; }.workbench { grid-template-columns: 1fr; min-height: 1510px; }.workspace { grid-column: 1; min-height: 1510px; }
-  .panel-header { height: 38px; }.panel-title small { max-width: 120px; }.game-tools button { padding: 5px 6px; }
+  .panel-header { height: 38px; }.panel-title small { display: none; }.game-tools button { padding: 5px 6px; }
+  .game-tools .demo-button, .translation-tools .clear-cache-button { display: none; }
   .statusbar > div:first-child span:nth-child(2) { display: none; }
 }

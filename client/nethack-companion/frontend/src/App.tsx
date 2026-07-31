@@ -41,11 +41,19 @@ type NativeMenuItem = {
   color: number
   flags: number
   text: string
+  glyph?: number
+  ttyChar?: number
+  glyphColor?: number
+  glyphCustomColor?: number
+  glyphTile?: number
+  glyphFlags?: number
   selected?: boolean
   count?: number
 }
 
 type NativeInput = {kind: string; prompt: string; choices: string; defaultKey: number; value: string}
+type NativeTextLine = {text: string; attr: number; color: number}
+type NativeStatusField = {name: string; format: string; enabled: boolean}
 
 type NativeStatusValue = {
   text: string
@@ -64,7 +72,9 @@ type NativeGameModel = {
   conditions: number
   conditionStyles: number[]
   messages: string[]
-  textLines: string[]
+  liveMessage: string
+  textLines: NativeTextLine[]
+  statusFields: Record<number, NativeStatusField>
   menu: {window: number; prompt: string; items: NativeMenuItem[]; how?: number} | null
   input: NativeInput | null
   cursor: {x: number; y: number}
@@ -80,16 +90,18 @@ const emptyNativeGame: NativeGameModel = {
   conditions: 0,
   conditionStyles: [],
   messages: [],
+  liveMessage: '',
   textLines: [],
+  statusFields: {},
   menu: null,
   input: null,
-  cursor: {x: 0, y: 0},
+  cursor: {x: -1, y: -1},
 }
 
 const NETHACK_COLORS = ['#778078', '#ef8c79', '#9ee27f', '#d9b96e', '#82a9d8', '#c79bd8', '#80c9bf', '#d8e0da', '#707973', '#ff9f8c', '#b3f28f', '#efd27e', '#91baf0', '#ddb0ef', '#91dfd3', '#ffffff']
 
 function cleanStatusText(value = '') {
-  return value.replace(/\\G[0-9a-f]{8}:/gi, '$').trim()
+  return value.replace(/\\G[0-9a-f]{8}:/gi, () => '$:').trim()
 }
 
 function applyNativeEvent(current: NativeGameModel, event: Record<string, unknown>): NativeGameModel {
@@ -106,6 +118,7 @@ function applyNativeEvent(current: NativeGameModel, event: Record<string, unknow
       if (windowType === 4) next.textWindow = window
     } else if (action === 'clear') {
       if (window === next.mapWindow) next.cells = {}
+      if (window === next.messageWindow) next.liveMessage = ''
       if (window === next.textWindow) next.textLines = []
     } else if (action === 'destroy') {
       if (window === next.textWindow) next.textLines = []
@@ -140,20 +153,41 @@ function applyNativeEvent(current: NativeGameModel, event: Record<string, unknow
     }}
     return next
   }
+  if (type === 'status' && String(event.action || '') === 'init') {
+    return {...next, status: {}, statusFields: {}, conditions: 0, conditionStyles: []}
+  }
+  if (type === 'status' && String(event.action || '') === 'enable') {
+    const field = Number(event.field)
+    const enabled = Boolean(event.enabled)
+    next.statusFields = {...current.statusFields, [field]: {
+      name: String(event.label || ''), format: String(event.format || '%s'), enabled,
+    }}
+    if (!enabled && current.status[field]) {
+      next.status = {...current.status}
+      delete next.status[field]
+    }
+    return next
+  }
+  if (type === 'message') {
+    next.liveMessage = String(event.text || '')
+    return next
+  }
   if (type === 'raw') {
     const text = String(event.text || '').trimEnd()
     if (text) next.messages = [...current.messages, text].slice(-200)
     return next
   }
   if (type === 'document') {
-    next.textLines = String(event.action || '') === 'show' ? ((event.lines as string[]) || []) : []
+    next.textLines = String(event.action || '') === 'show'
+      ? ((event.lines as string[]) || []).map(text => ({text, attr: 0, color: 8}))
+      : []
     return next
   }
   if (type === 'text') {
     const text = String(event.text || '')
     const window = Number(event.window || 0)
     if (window === current.messageWindow) next.messages = [...current.messages, text].filter(Boolean).slice(-200)
-    else next.textLines = [...current.textLines, text]
+    else next.textLines = [...current.textLines, {text, attr: Number(event.attr || 0), color: Number(event.color ?? 8)}]
     return next
   }
   if (type === 'menu' && String(event.action || '') === 'end') {
@@ -202,49 +236,83 @@ function applyNativeEvents(current: NativeGameModel, events: Record<string, unkn
   return cells ? {...next, cells} : next
 }
 
-const CONDITION_LABELS: Array<[number, string]> = [
-  [0x00000001, 'Bare'], [0x00000002, 'Blind'], [0x00000004, 'Busy'], [0x00000008, 'Conf'],
-  [0x00000010, 'Deaf'], [0x00000020, 'Iron'], [0x00000040, 'Fly'], [0x00000080, 'FoodPois'],
-  [0x00000100, 'Glow'], [0x00000200, 'Grab'], [0x00000400, 'Hallu'], [0x00000800, 'Held'],
-  [0x00001000, 'Icy'], [0x00002000, 'InLava'], [0x00004000, 'Lev'], [0x00008000, 'Parlyz'],
-  [0x00010000, 'Ride'], [0x00020000, 'Zzz'], [0x00040000, 'Slime'], [0x00080000, 'Slip'],
-  [0x00100000, 'Stone'], [0x00200000, 'Strngl'], [0x00400000, 'Stun'], [0x00800000, 'Submrg'],
-  [0x01000000, 'TermIll'], [0x02000000, 'Teth'], [0x04000000, 'Trap'], [0x08000000, 'Out'],
-  [0x10000000, 'WLegs'], [0x20000000, 'UHold'],
+// This is NetHack's cond_idx order: severity ranking first, option name second.
+const CONDITION_LABELS: Array<[number, string, string, string]> = [
+  [0x00000200, 'Grab', 'Grb', 'Gr'], [0x00200000, 'Strngl', 'Stngl', 'Str'],
+  [0x00000080, 'FoodPois', 'Fpois', 'Poi'], [0x00040000, 'Slime', 'Slim', 'Slm'], [0x00100000, 'Stone', 'Ston', 'Sto'], [0x01000000, 'TermIll', 'Ill', 'Ill'],
+  [0x00002000, 'InLava', 'Lav', 'La'],
+  [0x00000002, 'Blind', 'Blnd', 'Bl'], [0x00000008, 'Conf', 'Cnf', 'Cf'], [0x00000010, 'Deaf', 'Def', 'Df'], [0x00000040, 'Fly', 'Fly', 'Fl'],
+  [0x00000400, 'Hallu', 'Hal', 'Hl'], [0x00004000, 'Lev', 'Lev', 'Lv'], [0x00010000, 'Ride', 'Rid', 'Rd'], [0x00400000, 'Stun', 'Stun', 'St'],
+  [0x00000020, 'Iron', 'Irn', 'Fe'], [0x00800000, 'Submrg', 'Subm', 'Sm'],
+  [0x00000001, 'Bare', 'Bar', 'Bh'], [0x00000004, 'Busy', 'Bsy', 'By'], [0x00000100, 'Glow', 'Glo', 'Gl'], [0x00000800, 'Held', 'Hld', 'Hd'],
+  [0x20000000, 'UHold', 'UHld', 'UHd'], [0x00001000, 'Icy', 'Icy', 'Ic'], [0x00008000, 'Parlyz', 'Para', 'Par'], [0x00020000, 'Zzz', 'Zzz', 'Zz'],
+  [0x00080000, 'Slip', 'Slp', 'Sl'], [0x02000000, 'Teth', 'Tth', 'Te'], [0x04000000, 'Trap', 'Trp', 'Tr'], [0x08000000, 'Out', 'Out', 'KO'],
+  [0x10000000, 'WLegs', 'Leg', 'Lg'],
 ]
 
-function nativeConditions(model: NativeGameModel) {
-  return CONDITION_LABELS.filter(([mask]) => (model.conditions & mask) !== 0).map(([mask, label]) => ({mask, label}))
+function nativeConditions(model: NativeGameModel, shrink = 0) {
+  return CONDITION_LABELS.filter(([mask]) => (model.conditions & mask) !== 0).map(condition => ({mask: condition[0], label: condition[Math.max(1, Math.min(3, shrink + 1))]}))
 }
 
-function nativeStatusLines(model: NativeGameModel) {
-  const value = (field: number) => model.status[field]?.text || ''
-  const line1 = [value(0), `St:${value(1)}`, `Dx:${value(2)}`, `Co:${value(3)}`, `In:${value(4)}`, `Wi:${value(5)}`, `Ch:${value(6)}`, value(7)].filter(Boolean).join('  ')
-  const line2 = [value(20), value(10), value(18) && `HP:${value(18)}(${value(19)})`, value(11) && `Pw:${value(11)}(${value(12)})`, value(14) && `AC:${value(14)}`, value(13) && `Exp:${value(13)}`, value(16) && `T:${value(16)}`, value(17), ...nativeConditions(model).map(condition => condition.label)].filter(Boolean).join('  ')
-  return [line1, line2]
+const STATUS_FORMATS: Record<number, string> = {
+  0: '%s', 1: ' St:%s', 2: ' Dx:%s', 3: ' Co:%s', 4: ' In:%s', 5: ' Wi:%s', 6: ' Ch:%s', 7: ' %s',
+  8: ' S:%s', 9: ' %s', 10: ' %s', 11: ' Pw:%s', 12: '(%s)', 13: ' Xp:%s', 14: ' AC:%s', 15: ' HD:%s',
+  16: ' T:%s', 17: ' %s', 18: ' HP:%s', 19: '(%s)', 20: '%s', 21: '/%s', 22: '%s', 23: ' %s', 24: ' %s', 25: ' %s', 26: ' %s',
+}
+const STATUS_LINE_ONE = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+const STATUS_LINE_TWO = [20, 10, 18, 19, 11, 12, 14, 13, 21, 15, 16, 17, 9, 22, 23, 24, 25, 26]
+const ENCUMBRANCE_LABELS: Record<string, [string, string]> = {
+  Burdened: ['Burden', 'Brd'], Stressed: ['Stress', 'Strs'], Strained: ['Strain', 'Strn'],
+  Overtaxed: ['Overtax', 'Ovtx'], Overloaded: ['Overload', 'Ovld'],
+}
+
+function formatStatusValue(model: NativeGameModel, field: number) {
+  const status = model.status[field]
+  const metadata = model.statusFields[field]
+  if (!status || metadata?.enabled === false || !status.text) return ''
+  const format = metadata?.format || STATUS_FORMATS[field] || '%s'
+  const match = format.match(/%(-)?(\d+)?(?:\.(\d+))?s/)
+  if (!match) return status.text
+  const max = match[3] ? Number(match[3]) : 0
+  const width = match[2] ? Number(match[2]) : 0
+  let value = max ? status.text.slice(0, max) : status.text
+  if (width > value.length) value = match[1] ? value.padEnd(width) : value.padStart(width)
+  const formatted = format.replace(match[0], value)
+  return field === 0 && format.includes('-30.30s') ? `[${formatted}]` : formatted
 }
 
 type NativeStatusSegment = {field: number; text: string; mask?: number}
 
 function nativeStatusSegments(model: NativeGameModel): [NativeStatusSegment[], NativeStatusSegment[]] {
-  const value = (field: number) => model.status[field]?.text || ''
-  const segment = (field: number, text: string): NativeStatusSegment | null => text ? {field, text} : null
-  const line1 = [
-    segment(0, value(0)), segment(1, value(1) && `St:${value(1)}`), segment(2, value(2) && `Dx:${value(2)}`),
-    segment(3, value(3) && `Co:${value(3)}`), segment(4, value(4) && `In:${value(4)}`), segment(5, value(5) && `Wi:${value(5)}`),
-    segment(6, value(6) && `Ch:${value(6)}`), segment(7, value(7)),
-  ].filter((item): item is NativeStatusSegment => Boolean(item))
-  const line2 = [
-    segment(20, value(20)), segment(10, value(10)), segment(18, value(18) && `HP:${value(18)}(${value(19)})`),
-    segment(11, value(11) && `Pw:${value(11)}(${value(12)})`), segment(14, value(14) && `AC:${value(14)}`),
-    segment(13, value(13) && `Exp:${value(13)}`), segment(16, value(16) && `T:${value(16)}`), segment(17, value(17)),
-    ...nativeConditions(model).map(condition => ({field: 22, text: condition.label, mask: condition.mask})),
-  ].filter((item): item is NativeStatusSegment => Boolean(item))
+  const segments = (fields: number[], conditionShrink = 0, encumbranceShrink = 0, dungeonLevelShrink = false) => fields.flatMap(field => {
+    if (field === 22) return nativeConditions(model, conditionShrink).map(condition => ({field, text: ` ${condition.label}`, mask: condition.mask}))
+    const text = formatStatusValue(model, field)
+    if (!text) return []
+    if (field === 9 && encumbranceShrink) {
+      const compact = ENCUMBRANCE_LABELS[model.status[field]?.text]
+      if (compact) return [{field, text: ` ${compact[encumbranceShrink - 1]}`}]
+    }
+    if (field === 20 && dungeonLevelShrink) return [{field, text: text.replace(/^Dlvl:/, 'Dl:')}]
+    return [{field, text}]
+  })
+  const line1 = segments(STATUS_LINE_ONE)
+  let line2 = segments(STATUS_LINE_TWO)
+  const overflows = () => line2.reduce((length, segment) => length + segment.text.length, 0) > 80
+  if (overflows()) line2 = segments(STATUS_LINE_TWO, 1)
+  if (overflows()) line2 = segments(STATUS_LINE_TWO, 2)
+  if (overflows()) line2 = segments(STATUS_LINE_TWO, 2, 1)
+  if (overflows()) line2 = segments(STATUS_LINE_TWO, 2, 2)
+  if (overflows()) line2 = segments(STATUS_LINE_TWO, 2, 2, true)
   return [line1, line2]
 }
 
+function nativeStatusLines(model: NativeGameModel) {
+  return nativeStatusSegments(model).map(line => line.map(segment => segment.text).join('')) as [string, string]
+}
+
 function statusAppearance(model: NativeGameModel, segment: NativeStatusSegment) {
-  let encoded = model.status[segment.field]?.color ?? 8
+  const hitpointTitle = segment.field === 0 && (model.statusFields[0]?.format || '').includes('-30.30s')
+  let encoded = hitpointTitle ? (model.status[18]?.color ?? 8) : (model.status[segment.field]?.color ?? 8)
   if (segment.mask) {
     const color = model.conditionStyles.slice(0, 16).findIndex(mask => (mask & segment.mask!) !== 0)
     let attributes = 0
@@ -258,7 +326,7 @@ function statusAppearance(model: NativeGameModel, segment: NativeStatusSegment) 
   }
   const color = encoded & 0xff
   const attributes = (encoded >> 8) & 0xff
-  const style: CSSProperties = {}
+  const style: CSSProperties = hitpointTitle ? ({'--hp': `${Math.max(0, Math.min(100, model.status[18]?.percentage || 0))}%`} as CSSProperties) : {}
   if (color >= 0 && color < 16 && color !== 8) style.color = NETHACK_COLORS[color]
   if (attributes & 0x02) style.fontWeight = 700
   if (attributes & 0x04) style.opacity = .68
@@ -269,19 +337,23 @@ function statusAppearance(model: NativeGameModel, segment: NativeStatusSegment) 
     style.backgroundColor = color >= 0 && color < 16 && color !== 8 ? NETHACK_COLORS[color] : NETHACK_COLORS[7]
   }
   const change = model.status[segment.field]?.change || 0
-  return {style, className: `native-status-field${change > 0 ? ' change-up' : change < 0 ? ' change-down' : ''}`}
+  return {style, className: `native-status-field${change > 0 ? ' change-up' : change < 0 ? ' change-down' : ''}${attributes & 0x20 ? ' blink' : ''}${hitpointTitle ? ' hitpoint-title' : ''}`}
 }
 
 function renderNativeStatusLine(model: NativeGameModel, segments: NativeStatusSegment[]) {
   return segments.length ? segments.map((segment, index) => {
     const appearance = statusAppearance(model, segment)
-    return <span key={`${segment.field}-${segment.mask || 0}-${index}`}><span {...appearance}>{segment.text}</span>{index < segments.length - 1 ? '  ' : ''}</span>
+    return <span key={`${segment.field}-${segment.mask || 0}-${index}`} {...appearance}>{segment.text}</span>
   }) : '\u00a0'
 }
 
 function nativeInputMessage(model: NativeGameModel) {
-  const lastMessage = model.messages[model.messages.length - 1] || ''
+  const lastMessage = model.liveMessage || model.messages[model.messages.length - 1] || ''
   if (!model.input) return lastMessage
+  if (model.input.kind === 'more') {
+    const message = lastMessage || (model.input.prompt === '--More--' ? '' : model.input.prompt)
+    return message.includes('--More--') ? message : `${message}${message ? '  ' : ''}--More--`
+  }
   const prompt = model.input.prompt || lastMessage
   const choices = model.input.choices.split('\x1b', 1)[0]
   const hint = choices && !prompt.includes(`[${choices}]`) ? ` [${choices}]` : ''
@@ -292,13 +364,13 @@ function nativeSnapshot(model: NativeGameModel) {
   const map = Array.from({length: 21}, (_, y) => Array.from({length: 80}, (_, x) => String.fromCodePoint(model.cells[`${x},${y}`]?.ttyChar || 32)).join('').trimEnd())
   const [status1, status2] = nativeStatusLines(model)
   const message = nativeInputMessage(model)
-  return [...map, status1, status2, message].join('\n').replace(/\s+$/, '')
+  return [message, ...map, status1, status2].join('\n').replace(/\s+$/, '')
 }
 
 function nativeTranslationText(model: NativeGameModel) {
   const [status1, status2] = nativeStatusLines(model)
-  const lines = [status1, status2, nativeInputMessage(model)]
-  if (model.textLines.length) lines.push(...model.textLines)
+  const lines = [nativeInputMessage(model), status1, status2]
+  if (model.textLines.length) lines.push(...model.textLines.map(line => line.text))
   else if (model.menu) lines.push(model.menu.prompt, ...model.menu.items.map(item => item.text))
   return lines.join('\n')
 }
@@ -310,29 +382,63 @@ function nativeChoiceLabel(choice: string) {
   return choice
 }
 
+function nativeColorValue(value: number, fallback = 7) {
+  if (value === 8) return undefined
+  if ((value & 0x1000000) !== 0) return NETHACK_COLORS[value & 0xffffff] || NETHACK_COLORS[fallback]
+  if (value > 15) return `#${(value & 0xffffff).toString(16).padStart(6, '0')}`
+  return NETHACK_COLORS[value] || NETHACK_COLORS[fallback]
+}
+
+function nativeGlyphAppearance(glyph?: NativeGlyph) {
+  if (!glyph) return undefined
+  const color = glyph.customColor ? nativeColorValue(glyph.customColor, glyph.color) : nativeColorValue(glyph.color)
+  const backgroundColor = nativeColorValue(glyph.frameColor, 0)
+  const inverse = !backgroundColor && (glyph.flags & (0x00008 | 0x00080 | 0x00100 | 0x00200)) !== 0
+  return inverse ? {color: '#1e1e1e', backgroundColor: color || NETHACK_COLORS[7]} : {color, backgroundColor}
+}
+
+function nativeTextAppearance(attr: number, color: number) {
+  const style: CSSProperties = {}
+  const classNames = ['native-attribute']
+  const resolvedColor = nativeColorValue(color)
+  if (resolvedColor) style.color = resolvedColor
+  if (attr === 1) style.fontWeight = 700
+  if (attr === 2) style.opacity = .68
+  if (attr === 3) style.fontStyle = 'italic'
+  if (attr === 4) style.textDecoration = 'underline'
+  if (attr === 5) classNames.push('blink')
+  if (attr === 7) classNames.push('inverse')
+  return {style, className: classNames.join(' ')}
+}
+
 function NativeGameSurface({model, translatedGrid, onInput, onPointer}: {model: NativeGameModel; translatedGrid?: string[]; onInput: (value: string) => void; onPointer: (x: number, y: number) => void}) {
   const [status1, status2] = nativeStatusLines(model)
   const statusSegments = nativeStatusSegments(model)
   const inputMessage = nativeInputMessage(model)
-  const footer = translatedGrid ? translatedGrid.slice(0, 3) : [status1, status2, inputMessage]
-  const hp = Math.max(0, Math.min(100, model.status[18]?.percentage || 0))
+  const frame = translatedGrid
+    ? {message: translatedGrid[0], status1: translatedGrid[1], status2: translatedGrid[2]}
+    : {message: inputMessage, status1, status2}
   const overlayLines = model.textLines.length ? (translatedGrid?.slice(3, 3 + model.textLines.length) || model.textLines) : null
   const choiceInput = model.input?.kind === 'choice' && model.input.choices ? model.input : null
-  const choicePrompt = translatedGrid?.[2] || inputMessage
+  const choicePrompt = translatedGrid?.[0] || inputMessage
   const translatedMenuOffset = 4
   return (
     <div className="native-game-surface">
+      <div className="native-message">{frame.message || '\u00a0'}</div>
       <div className="native-map" aria-label="NetHack 固定 80×21 地图">
         {Array.from({length: 21}, (_, y) => <div className="native-map-row" key={y}>{Array.from({length: 80}, (_, x) => {
           const glyph = model.cells[`${x},${y}`]
           const char = String.fromCodePoint(glyph?.ttyChar || 32)
           const isCursor = model.cursor.x === x && model.cursor.y === y
-          return <span key={x} className={`${isCursor ? 'native-cell cursor' : 'native-cell'}${model.input?.kind === 'position' ? ' pointer-ready' : ''}`} onClick={() => model.input?.kind === 'position' && onPointer(x, y)} style={{color: NETHACK_COLORS[glyph?.color || 0] || NETHACK_COLORS[7]}} title={glyph ? `glyph ${glyph.glyph} · tile ${glyph.tile}` : undefined}>{char}</span>
+          return <span key={x} className={`${isCursor ? 'native-cell cursor' : 'native-cell'}${model.input?.kind === 'position' ? ' pointer-ready' : ''}`} onClick={() => model.input?.kind === 'position' && onPointer(x, y)} style={nativeGlyphAppearance(glyph)} title={glyph ? `glyph ${glyph.glyph} · tile ${glyph.tile}` : undefined}>{char}</span>
         })}</div>)}
       </div>
-      <div className="native-status"><div>{translatedGrid ? footer[0] || '\u00a0' : renderNativeStatusLine(model, statusSegments[0])}</div><div className="native-vitals" style={{'--hp': `${hp}%`} as CSSProperties}>{translatedGrid ? footer[1] || '\u00a0' : renderNativeStatusLine(model, statusSegments[1])}</div><div className="native-message">{footer[2] || '\u00a0'}</div></div>
+      <div className="native-status"><div>{translatedGrid ? frame.status1 || '\u00a0' : renderNativeStatusLine(model, statusSegments[0])}</div><div>{translatedGrid ? frame.status2 || '\u00a0' : renderNativeStatusLine(model, statusSegments[1])}</div></div>
       {(overlayLines || choiceInput || (model.menu && model.input?.kind === 'menu')) && <div className="native-overlay">
-        {overlayLines ? <div className="native-document">{overlayLines.map((line, index) => <div key={index}>{line || '\u00a0'}</div>)}</div> : choiceInput ? <div className="native-choice" role="dialog" aria-label={choicePrompt}>
+        {overlayLines ? <div className="native-document">{overlayLines.map((line, index) => {
+          const sourceLine = model.textLines[index]
+          return <div key={index} {...nativeTextAppearance(sourceLine?.attr || 0, sourceLine?.color ?? 8)}>{typeof line === 'string' ? line || '\u00a0' : line.text || '\u00a0'}</div>
+        })}</div> : choiceInput ? <div className="native-choice" role="dialog" aria-label={choicePrompt}>
           <strong>{choicePrompt}</strong>
           <div>{Array.from(choiceInput.choices.split('\x1b', 1)[0]).filter(choice => choice >= ' ').map(choice => {
             const isDefault = choice.codePointAt(0) === choiceInput.defaultKey
@@ -340,9 +446,13 @@ function NativeGameSurface({model, translatedGrid, onInput, onPointer}: {model: 
           })}</div>
         </div> : <div className="native-menu">
           <strong>{translatedGrid?.[3] || model.menu?.prompt}</strong>
-          {model.menu?.items.map(item => item.selectable
-            ? <button key={item.index} className={item.selected ? 'selected' : ''} onKeyDown={event => event.stopPropagation()} onClick={() => onInput(String.fromCodePoint(item.accelerator))}><kbd>{String.fromCodePoint(item.accelerator)}</kbd><span>{translatedGrid?.[translatedMenuOffset + item.index] || item.text}</span>{item.selected && <em>{item.count && item.count > 0 ? item.count : '✓'}</em>}</button>
-            : <div className="native-menu-note" key={item.index}>{translatedGrid?.[translatedMenuOffset + item.index] || item.text || '\u00a0'}</div>)}
+          {model.menu?.items.map(item => {
+            const appearance = nativeTextAppearance(item.attr, item.color)
+            const glyph = item.ttyChar ? String.fromCodePoint(item.ttyChar) : ''
+            return item.selectable
+              ? <button key={item.index} className={`${item.selected ? 'selected ' : ''}${appearance.className}`} style={appearance.style} onKeyDown={event => event.stopPropagation()} onClick={() => onInput(String.fromCodePoint(item.accelerator))} title={item.groupAccelerator ? `组快捷键 ${String.fromCodePoint(item.groupAccelerator)}` : undefined}><kbd>{String.fromCodePoint(item.accelerator)}</kbd>{glyph && <span className="native-menu-glyph" style={{color: nativeColorValue(item.glyphCustomColor ? item.glyphCustomColor : (item.glyphColor ?? 8))}}>{glyph}</span>}<span>{translatedGrid?.[translatedMenuOffset + item.index] || item.text}</span>{item.selected && <em>{item.count && item.count > 0 ? item.count : '✓'}</em>}</button>
+              : <div className={`native-menu-note ${appearance.className}`} style={appearance.style} key={item.index}>{translatedGrid?.[translatedMenuOffset + item.index] || item.text || '\u00a0'}</div>
+          })}
           {model.menu?.how === 2 && <div className="native-menu-actions"><button title="全选" onClick={() => onInput('.')}>全选</button><button title="全部取消" onClick={() => onInput('-')}>不选</button><button title="反选" onClick={() => onInput('@')}>反选</button><button title="搜索" onClick={() => onInput(':')}>搜索</button><button onClick={() => onInput('\x1b')}>取消</button><button className="selected" onClick={() => onInput('\n')}>确认</button></div>}
         </div>}
       </div>}
@@ -350,35 +460,29 @@ function NativeGameSurface({model, translatedGrid, onInput, onPointer}: {model: 
   )
 }
 
-const DEMO_GAME = `NetHack 3.7.0                                     Turn 184
+const DEMO_MAP = Array.from({length: 21}, (_, row) => ({
+  7: '                     --------',
+  8: '                     |......|',
+  9: '                     |..@f..+',
+  10: '                     |......|',
+  11: '                     ----.---',
+  12: '                         #',
+  13: '                        ###',
+}[row] || ''))
 
-                     --------
-                     |......|
-                     |..@f..+
-                     |......|
-                     ----.---
-                         #
-                        ###
+const DEMO_GAME = [
+  'You see here a scroll labeled READ ME.',
+  ...DEMO_MAP,
+  'Wei the Evoker          St:10 Dx:13 Co:12 In:18 Wi:9 Ch:10',
+  'Dlvl:2  $:21  HP:12(12) Pw:8(8) AC:8  Xp:1  T:184',
+].join('\n')
 
-Wei the Evoker          St:10 Dx:13 Co:12 In:18 Wi:9 Ch:10
-Dlvl:2  $:21  HP:12(12) Pw:8(8) AC:8  Exp:1  T:184
-
-You see here a scroll labeled READ ME.`
-
-const DEMO_TRANSLATION = `NetHack 3.7.0                                     回合 184
-
-                     --------
-                     |......|
-                     |..@f..+
-                     |......|
-                     ----.---
-                         #
-                        ###
-
-Wei，唤魔师             力:10 敏:13 体:12 智:18 感:9 魅:10
-地牢层:2  金币:21  生命:12(12) 法力:8(8) 护甲:8  经验:1  回合:184
-
-你看到这里有一张标签为“READ ME”的卷轴。`
+const DEMO_TRANSLATION = [
+  '你看到这里有一张标签为“READ ME”的卷轴。',
+  ...DEMO_MAP,
+  'Wei，唤魔师             力:10 敏:13 体:12 智:18 感:9 魅:10',
+  '地牢层:2  金币:21  生命:12(12) 法力:8(8) 护甲:8  经验:1  回合:184',
+].join('\n')
 
 const LANGUAGES = ['简体中文', '繁體中文', '日本語', '한국어', 'English', 'Español', 'Deutsch', 'Français']
 const ROLES = ['Archeologist', 'Barbarian', 'Caveman', 'Healer', 'Knight', 'Monk', 'Priest', 'Ranger', 'Rogue', 'Samurai', 'Tourist', 'Valkyrie', 'Wizard']
@@ -583,7 +687,7 @@ function App() {
   const wheelGuardUntilRef = useRef(0)
   const nativeEventQueueRef = useRef<Record<string, unknown>[]>([])
   const nativeFrameRef = useRef(0)
-  const chatEndRef = useRef<HTMLDivElement>(null)
+  const chatListRef = useRef<HTMLDivElement>(null)
 
   const contextSummary = useMemo(() => gameContent.trim().slice(-12000), [gameContent])
   const translatableContent = useMemo(() => nativeGame.active ? nativeTranslationText(nativeGame) : gameContent, [nativeGame, gameContent])
@@ -786,7 +890,7 @@ function App() {
 
   useEffect(() => {
     localStorage.setItem('nethack-conversation', JSON.stringify(messages.slice(-80)))
-    chatEndRef.current?.scrollIntoView({behavior: 'smooth'})
+    chatListRef.current?.scrollTo({top: chatListRef.current.scrollHeight, behavior: 'smooth'})
   }, [messages])
 
   useEffect(() => {
@@ -866,16 +970,47 @@ function App() {
     const choiceInput = nativeGame.input?.kind === 'choice' ? nativeGame.input : null
     if (choiceInput) {
       const lowerKey = event.key.toLowerCase()
+      if (!choiceInput.choices) {
+        if (event.key === 'Escape') value = '\x1b'
+        else if (event.key === 'Enter') value = '\n'
+        else if (event.key === 'Backspace') value = '\b'
+        else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) value = event.key
+        event.preventDefault()
+        event.stopPropagation()
+        if (value) sendNativeInput(value)
+        return
+      }
       const directChoice = event.key.length === 1 && (choiceInput.choices.includes(event.key) || choiceInput.choices.includes(lowerKey))
       const numericChoice = choiceInput.choices.includes('#') && (event.key === '#' || event.key === 'Backspace' || /^[0-9]$/.test(event.key))
       if (event.key === 'Enter' && choiceInput.defaultKey) value = '\n'
       else if (event.key === ' ' && choiceInput.defaultKey) value = ' '
       else if (event.key === 'Escape') value = '\x1b'
-      else if (numericChoice && event.key === 'Backspace') value = '\x7f'
+      else if (numericChoice && event.key === 'Backspace') value = '\b'
       else if (directChoice || numericChoice) value = event.key
       event.preventDefault()
       event.stopPropagation()
       if (value) sendNativeInput(value)
+      return
+    }
+    if (nativeGame.input?.kind === 'line') {
+      if (event.key === 'Enter') value = '\n'
+      else if (event.key === 'Escape') value = '\x1b'
+      else if (event.key === 'Backspace') value = '\b'
+      else if (event.key === 'Delete' || (event.ctrlKey && event.key.toLowerCase() === 'u')) value = '\x7f'
+      else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) value = event.key
+      event.preventDefault()
+      event.stopPropagation()
+      if (value) sendNativeInput(value)
+      return
+    }
+    if (nativeGame.input?.kind === 'more') {
+      if (event.key === 'Escape') value = '\x1b'
+      else if (event.key === 'Enter') value = '\n'
+      else if (event.key.length === 1) value = event.key
+      else value = ' '
+      event.preventDefault()
+      event.stopPropagation()
+      sendNativeInput(value)
       return
     }
     if (event.ctrlKey && event.key.length === 1) value = String.fromCharCode(event.key.toUpperCase().charCodeAt(0) & 31)
@@ -885,7 +1020,7 @@ function App() {
     else if (event.key === 'ArrowRight') value = 'l'
     else if (event.key === 'Enter') value = '\n'
     else if (event.key === 'Escape') value = '\x1b'
-    else if (event.key === 'Backspace') value = '\x7f'
+    else if (event.key === 'Backspace') value = '\b'
     else if (event.key === 'Tab') value = '\t'
     else if (!event.metaKey && !event.altKey && event.key.length === 1) value = event.key
     if (!value) return
@@ -1198,7 +1333,7 @@ function App() {
               <span className={gameStatus.running ? 'live-dot' : 'idle-dot'}>{gameStatus.running ? `PID ${gameStatus.pid}` : '未运行'}</span>
               {nativeGame.active && <button onClick={() => setGameHistoryOpen(true)} disabled={nativeGame.messages.length === 0} title="查看完整消息历史">日志</button>}
               <button onClick={() => setGameSettingsOpen(true)} disabled={gameStatus.running} title="运行配置">配置</button>
-              {!gameStatus.running && <button onClick={loadDemo} title="打开示例内容">示例</button>}
+              {!gameStatus.running && <button className="demo-button" onClick={loadDemo} title="打开示例内容">示例</button>}
               {gameStatus.running
                 ? <button className="danger-button" onClick={stopGame} disabled={gameBusy !== ''}>{gameBusy === 'stop' ? '停止中…' : '停止'}</button>
                 : <button className="accent-button" onClick={() => void startGame()} disabled={gameBusy !== ''}>{gameBusy === 'start' ? '启动中…' : '▷ 运行'}</button>}
@@ -1218,7 +1353,7 @@ function App() {
               <select value={targetLanguage} onChange={event => setTargetLanguage(event.target.value)} aria-label="目的语言">
                 {LANGUAGES.map(language => <option key={language}>{language}</option>)}
               </select>
-              <button onClick={requestClearCache} disabled={cacheEntries === 0 || translating || busy !== ''} title="清除全部翻译缓存">{busy === 'cache' ? '清理中…' : '清缓存'}</button>
+              <button className="clear-cache-button" onClick={requestClearCache} disabled={cacheEntries === 0 || translating || busy !== ''} title="清除全部翻译缓存">{busy === 'cache' ? '清理中…' : '清缓存'}</button>
               <button className="accent-button" onClick={translate} disabled={translating}>{translating ? '翻译中…' : '立即翻译'}</button>
             </div>
           </div>
@@ -1233,7 +1368,7 @@ function App() {
             <div className="panel-title chat-title"><span className="copilot-mark">✦</span><div><strong>COPILOT</strong><small>assistant.chat · current context</small></div></div>
             <button className="icon-button" onClick={resetConversation} disabled={messages.length === 0} title="新建会话">＋</button>
           </div>
-          <div className="message-list">
+          <div className="message-list" ref={chatListRef}>
             {messages.length === 0 ? (
               <div className="empty-chat">
                 <span className="empty-rune">✦</span><strong>询问当前上下文</strong>
@@ -1251,7 +1386,6 @@ function App() {
               </article>
             ))}
             {busy === 'chat' && <div className="thinking"><i /><i /><i /><span>正在分析当前局面</span></div>}
-            <div ref={chatEndRef} />
           </div>
           <div className="composer-wrap">
             <div className="composer">
