@@ -36,7 +36,7 @@ export type NativeMenuItem = {
   count?: number
 }
 
-export type NativeInput = {kind: string; prompt: string; choices: string; defaultKey: number; value: string}
+export type NativeInput = {kind: string; prompt: string; choices: string; defaultKey: number; value: string; numberPad: boolean; directionKeys: string}
 
 export type NativeTextLine = {text: string; attr: number; color: number}
 
@@ -62,6 +62,8 @@ export type NativeGameModel = {
   liveMessage: string
   textLines: NativeTextLine[]
   statusFields: Record<number, NativeStatusField>
+  numberPad: boolean
+  directionKeys: string
   menu: {window: number; prompt: string; items: NativeMenuItem[]; how?: number} | null
   input: NativeInput | null
   cursor: {x: number; y: number}

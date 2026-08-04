@@ -1,10 +1,12 @@
 import type {GameStatus} from '../../bindings/nethack/client'
+import {movementPad} from '../native/keyboard'
 import {Modal} from './Modal'
 
-export function ControlsModal({onClose, gameStatus, onSendControl}: {
+export function ControlsModal({onClose, gameStatus, onSendControl, directionKeys}: {
   onClose: () => void
   gameStatus: GameStatus
   onSendControl: (value: string) => void
+  directionKeys: string
 }) {
   return (
     <Modal
@@ -24,7 +26,7 @@ export function ControlsModal({onClose, gameStatus, onSendControl}: {
         <div className="movement-card">
           <strong>移动</strong>
           <div className="movement-pad">
-            {[['y', '↖'], ['k', '↑'], ['u', '↗'], ['h', '←'], ['.', '等待'], ['l', '→'], ['b', '↙'], ['j', '↓'], ['n', '↘']].map(([key, label]) => (
+            {movementPad(directionKeys).map(([key, label]) => (
               <button key={key} onClick={() => onSendControl(key)} disabled={!gameStatus.running}><span>{label}</span><kbd>{key}</kbd></button>
             ))}
           </div>

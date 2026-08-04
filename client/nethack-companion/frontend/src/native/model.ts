@@ -1,5 +1,6 @@
 import {MAX_MESSAGES} from '../constants'
 import type {NativeEvent, NativeGameModel, NativeGlyph, NativeMenuItem} from '../types'
+import {applyNativeWindowEvent} from './windowState'
 
 export const emptyNativeGame: NativeGameModel = {
   active: false,
@@ -14,6 +15,8 @@ export const emptyNativeGame: NativeGameModel = {
   liveMessage: '',
   textLines: [],
   statusFields: {},
+  numberPad: true,
+  directionKeys: '47896321><',
   menu: null,
   input: null,
   cursor: {x: -1, y: -1},
@@ -35,22 +38,7 @@ export function applyNativeEvent(current: NativeGameModel, event: NativeEvent): 
   const type = String(event.type || '')
   if (type === 'ready') return {...emptyNativeGame, active: true}
   if (type === 'window') {
-    const window = Number(event.window || 0)
-    const action = String(event.action || '')
-    const windowType = Number(event.windowType || 0)
-    if (action === 'create') {
-      if (windowType === 1) next.messageWindow = window
-      if (windowType === 3) next.mapWindow = window
-      if (windowType === 4) next.textWindow = window
-    } else if (action === 'clear') {
-      if (window === next.mapWindow) next.cells = {}
-      if (window === next.messageWindow) next.liveMessage = ''
-      if (window === next.textWindow) next.textLines = []
-    } else if (action === 'destroy') {
-      if (window === next.textWindow) next.textLines = []
-      if (next.menu?.window === window) next.menu = null
-    }
-    return next
+    return applyNativeWindowEvent(current, event)
   }
   if (type === 'glyph') {
     const x = Number(event.x || 0)
@@ -110,7 +98,7 @@ export function applyNativeEvent(current: NativeGameModel, event: NativeEvent): 
     const text = String(event.text || '')
     const window = Number(event.window || 0)
     if (window === current.messageWindow) next.messages = [...current.messages, text].filter(Boolean).slice(-MAX_MESSAGES)
-    else next.textLines = [...current.textLines, {text, attr: Number(event.attr || 0), color: Number(event.color ?? 8)}]
+    else if (window === current.textWindow) next.textLines = [...current.textLines, {text, attr: Number(event.attr || 0), color: Number(event.color ?? 8)}]
     return next
   }
   if (type === 'menu' && String(event.action || '') === 'end') {
@@ -130,7 +118,11 @@ export function applyNativeEvent(current: NativeGameModel, event: NativeEvent): 
     const action = String(event.action || 'open')
     if (action === 'close') next.input = null
     else if (action === 'update' && current.input) next.input = {...current.input, value: String(event.value || '')}
-    else next.input = {kind: String(event.kind || 'key'), prompt: String(event.prompt || ''), choices: String(event.choices || ''), defaultKey: Number(event.defaultKey || 0), value: ''}
+    else {
+      next.numberPad = Boolean(event.numberPad)
+      next.directionKeys = String(event.directionKeys || next.directionKeys)
+      next.input = {kind: String(event.kind || 'key'), prompt: String(event.prompt || ''), choices: String(event.choices || ''), defaultKey: Number(event.defaultKey || 0), value: '', numberPad: next.numberPad, directionKeys: next.directionKeys}
+    }
     return next
   }
   return next

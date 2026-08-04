@@ -349,6 +349,30 @@ finish_input(void)
 }
 
 static int
+read_dismiss_key(void)
+{
+    int key;
+
+    do {
+        key = read_key();
+    } while (key != ' ' && key != '\n' && key != '\r' && key != '\033');
+    return key;
+}
+
+static int
+read_dismiss_or_key(int default_key)
+{
+    int key;
+
+    for (;;) {
+        key = read_key();
+        if (key == ' ' || key == '\n' || key == '\r' || key == '\033'
+            || (default_key && key == default_key))
+            return key;
+    }
+}
+
+static int
 read_choice(const char *choices, int default_key)
 {
     int answer, preserve_case = 0;
@@ -457,7 +481,10 @@ emit_input_request(const char *kind, const char *prompt, const char *choices,
     json_string(prompt);
     fputs(",\"choices\":", stdout);
     json_string(choices);
-    fprintf(stdout, ",\"defaultKey\":%d", default_key);
+    fprintf(stdout, ",\"defaultKey\":%d,\"numberPad\":%s", default_key,
+            iflags.num_pad ? "true" : "false");
+    fputs(",\"directionKeys\":", stdout);
+    json_string(gc.Cmd.dirchars ? gc.Cmd.dirchars : "hykulnjb><");
     event_end();
 }
 
@@ -518,11 +545,12 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                 "\"window\":%d,\"blocking\":%s",
                 window, blocking ? "true" : "false");
         event_end();
-        if (blocking && window >= 0
+        /* Qt text windows are modal even when the core passes block=FALSE. */
+        if (window >= 0
             && window < (int) (sizeof window_types / sizeof window_types[0])
             && window_types[window] == NHW_TEXT) {
-            emit_input_request("key", "", "", 0);
-            (void) read_key();
+            emit_input_request("text", "", "", 0);
+            (void) read_dismiss_key();
             finish_input();
         }
     } else if (!strcmp(name, "shim_destroy_nhwindow")) {
@@ -566,7 +594,7 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                 && current_length + 2 + text_length >= COLNO) {
                 emit_live_message(current_message);
                 emit_input_request("more", "--More--", "", 0);
-                (void) read_key();
+                (void) read_dismiss_key();
                 finish_input();
                 current_message[0] = '\0';
                 current_length = 0;
@@ -621,13 +649,13 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
                 if (line_count == 0 || feof(document))
                     break;
                 emit_input_request("key", "Space: next page · Esc: close", "", 0);
-                key = read_key();
+                key = read_dismiss_key();
                 finish_input();
             }
             fclose(document);
             if (key != '\033') {
                 emit_input_request("key", "Press any key to close", "", 0);
-                (void) read_key();
+                (void) read_dismiss_key();
                 finish_input();
             }
             fputs("{\"type\":\"document\",\"action\":\"hide\"", stdout);
@@ -843,7 +871,7 @@ bridge_callback(const char *name, void *ret_ptr, const char *fmt, ...)
         (void) how;
         emit_live_message(message);
         emit_input_request("more", message, "", letter);
-        *((char *) ret_ptr) = (char) read_key();
+        *((char *) ret_ptr) = (char) read_dismiss_or_key(letter);
         finish_input();
     } else if (!strcmp(name, "shim_select_menu")) {
         int window = va_arg(args, int);

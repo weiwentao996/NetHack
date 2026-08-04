@@ -6,6 +6,7 @@ import {ControlsModal} from './components/ControlsModal'
 import {Explorer} from './components/Explorer'
 import {GameSettingsModal} from './components/GameSettingsModal'
 import {HistoryModal} from './components/HistoryModal'
+import {MarkdownMessage} from './components/MarkdownMessage'
 import {SettingsModal} from './components/SettingsModal'
 import {SourceCodePanel} from './components/SourceCodePanel'
 import {StatusBar} from './components/StatusBar'
@@ -14,6 +15,7 @@ import {defaultConfig, defaultGameConfig, defaultGameDiscovery, defaultGameStatu
 import {DEMO_GAME, DEMO_TRANSLATION} from './demo'
 import {useAutoTranslation} from './hooks/useAutoTranslation'
 import {useGameTerminal} from './hooks/useGameTerminal'
+import {dismissKey, qtArrowDirection, qtCommandMacro} from './native/keyboard'
 import {emptyNativeGame} from './native/model'
 import {NativeGameSurface} from './native/NativeGameSurface'
 import {nativeSnapshot, nativeTranslationText} from './native/status'
@@ -59,6 +61,7 @@ function App() {
   const translationPanelRef = useRef<HTMLElement>(null)
   const gameStatusRef = useRef(gameStatus)
   const chatListRef = useRef<HTMLDivElement>(null)
+  const nativeDirectionRef = useRef('')
 
   const {terminalRef, translatedTerminalRef, fitAddonRef} = useGameTerminal({
     hostRef: terminalHostRef,
@@ -261,28 +264,56 @@ function App() {
       return
     }
     if (nativeGame.input?.kind === 'more') {
-      if (event.key === 'Escape') value = '\x1b'
-      else if (event.key === 'Enter') value = '\n'
-      else if (event.key.length === 1) value = event.key
-      else value = ' '
+      value = dismissKey(event.key)
+      if (!value && nativeGame.input.defaultKey && event.key.length === 1 && event.key.codePointAt(0) === nativeGame.input.defaultKey) value = event.key
       event.preventDefault()
       event.stopPropagation()
-      sendNativeInput(value)
+      if (value) sendNativeInput(value)
       return
     }
-    if (event.ctrlKey && event.key.length === 1) value = String.fromCharCode(event.key.toUpperCase().charCodeAt(0) & 31)
-    else if (event.key === 'ArrowUp') value = 'k'
-    else if (event.key === 'ArrowDown') value = 'j'
-    else if (event.key === 'ArrowLeft') value = 'h'
-    else if (event.key === 'ArrowRight') value = 'l'
-    else if (event.key === 'Enter') value = '\n'
-    else if (event.key === 'Escape') value = '\x1b'
-    else if (event.key === 'Backspace') value = '\b'
-    else if (event.key === 'Tab') value = '\t'
-    else if (!event.metaKey && !event.altKey && event.key.length === 1) value = event.key
+    if ((nativeGame.input?.kind === 'text' || nativeGame.input?.kind === 'key') && nativeGame.textLines.length) {
+      value = dismissKey(event.key)
+      event.preventDefault()
+      event.stopPropagation()
+      if (value) sendNativeInput(value)
+      return
+    }
+    if (nativeGame.input?.kind === 'menu') {
+      if (event.key === 'Escape') value = '\x1b'
+      else if (event.key === 'Enter' || event.key === ' ') value = event.key === 'Enter' ? '\n' : ' '
+      else if (event.key === 'Backspace') value = '\b'
+      else if (event.key === 'Delete') value = '\x7f'
+      else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) value = event.key
+      event.preventDefault()
+      event.stopPropagation()
+      if (value) sendNativeInput(value)
+      return
+    }
+    if (event.key.startsWith('Arrow')) {
+      if (!event.repeat) nativeDirectionRef.current = qtArrowDirection(event.key, nativeDirectionRef.current, nativeGame.directionKeys)
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    value = qtCommandMacro(event.key, nativeGame.numberPad)
+    if (!value && event.ctrlKey && event.key.length === 1) value = String.fromCharCode(event.key.toUpperCase().charCodeAt(0) & 31)
+    if (!value && event.key === 'Escape') value = '\x1b'
+    else if (!value && event.key === 'Backspace') value = '\b'
+    else if (!value && !event.metaKey && !event.altKey && event.key.length === 1) value = event.key
     if (!value) return
     event.preventDefault()
     event.stopPropagation()
+    sendNativeInput(value)
+  }
+
+  const handleNativeKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!event.key.startsWith('Arrow')) return
+    const value = nativeDirectionRef.current
+    nativeDirectionRef.current = ''
+    if (!value) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!nativeGame.active || !gameStatus.running || !['key', 'position'].includes(nativeGame.input?.kind || '') || nativeGame.textLines.length) return
     sendNativeInput(value)
   }
 
@@ -530,7 +561,7 @@ function App() {
                   : <button className="accent-button" onClick={() => void startGame()} disabled={gameBusy !== ''}>{gameBusy === 'start' ? '启动中…' : '▷ 运行'}</button>}
               </div>
             </div>
-            <div className="game-stage" ref={nativeHostRef} tabIndex={0} onKeyDown={handleNativeKey} onWheel={event => { if (nativeGame.active) event.preventDefault() }}>
+            <div className="game-stage" ref={nativeHostRef} tabIndex={0} onKeyDown={handleNativeKey} onKeyUp={handleNativeKeyUp} onBlur={() => { nativeDirectionRef.current = '' }} onWheel={event => { if (nativeGame.active) event.preventDefault() }}>
               <div ref={terminalHostRef} className={`game-terminal ${nativeGame.active ? 'terminal-hidden' : ''}`} aria-label="NetHack 游戏终端" />
               {nativeGame.active && <NativeGameSurface model={nativeGame} onInput={sendNativeInput} onPointer={sendNativePointer} />}
             </div>
@@ -571,7 +602,9 @@ function App() {
                   <div className="message-avatar">{message.role === 'user' ? '我' : '@'}</div>
                   <div className="message-body">
                     <div className="message-meta"><strong>{message.role === 'user' ? '玩家' : '攻略助手'}</strong><span>{new Date(message.createdAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</span></div>
-                    <div className="message-content">{message.content}</div>
+                    {message.role === 'assistant'
+                      ? <MarkdownMessage content={message.content} />
+                      : <div className="message-content">{message.content}</div>}
                     {message.model && <small>{message.model}{message.tokens ? ` · ${message.tokens} tokens` : ''}</small>}
                   </div>
                 </article>
@@ -594,7 +627,7 @@ function App() {
 
       <StatusBar gameStatus={gameStatus} activeEditor={activeEditor} hasAPIKey={config.hasAPIKey} />
 
-      {controlsOpen && <ControlsModal onClose={() => setControlsOpen(false)} gameStatus={gameStatus} onSendControl={sendControl} />}
+      {controlsOpen && <ControlsModal onClose={() => setControlsOpen(false)} gameStatus={gameStatus} onSendControl={sendControl} directionKeys={nativeGame.directionKeys} />}
 
       {settingsOpen && (
         <SettingsModal
