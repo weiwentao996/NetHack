@@ -1,7 +1,6 @@
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react'
 import {AIService, GameService, type AIConfig, type GameCandidate, type GameConfig, type GameDiscovery, type GameStatus, type PublicAIConfig} from '../bindings/nethack/client'
 import {ActivityBar} from './components/ActivityBar'
-import {CacheConfirmModal} from './components/CacheConfirmModal'
 import {ControlsModal} from './components/ControlsModal'
 import {Explorer} from './components/Explorer'
 import {GameSettingsModal} from './components/GameSettingsModal'
@@ -11,15 +10,14 @@ import {SettingsModal} from './components/SettingsModal'
 import {SourceCodePanel} from './components/SourceCodePanel'
 import {StatusBar} from './components/StatusBar'
 import {TopBar} from './components/TopBar'
-import {defaultConfig, defaultGameConfig, defaultGameDiscovery, defaultGameStatus, LANGUAGES, MAP_WIDTH} from './constants'
-import {DEMO_GAME, DEMO_TRANSLATION} from './demo'
-import {useAutoTranslation} from './hooks/useAutoTranslation'
+import {defaultConfig, defaultGameConfig, defaultGameDiscovery, defaultGameStatus, MAP_WIDTH} from './constants'
+import {DEMO_GAME} from './demo'
 import {useGameTerminal} from './hooks/useGameTerminal'
 import {dismissKey, qtArrowDirection, qtCommandMacro} from './native/keyboard'
 import {emptyNativeGame} from './native/model'
 import {NativeGameSurface} from './native/NativeGameSurface'
-import {nativeSnapshot, nativeTranslationText} from './native/status'
-import {alignTranslationToGrid, terminalScreen} from './terminal/alignment'
+import {nativeSnapshot} from './native/status'
+import {terminalScreen} from './terminal/alignment'
 import type {ConversationMessage, NativeGameModel} from './types'
 import {getErrorMessage, uid} from './utils'
 
@@ -41,34 +39,25 @@ function App() {
   const [gameDraft, setGameDraft] = useState<GameConfig>(defaultGameConfig)
   const [gameDiscovery, setGameDiscovery] = useState<GameDiscovery>(defaultGameDiscovery)
   const [gameStatus, setGameStatus] = useState<GameStatus>(defaultGameStatus)
-  const [targetLanguage, setTargetLanguage] = useState(defaultConfig.targetLanguage)
-  const [autoTranslate, setAutoTranslate] = useState(() => localStorage.getItem('nethack-auto-translate') !== 'false')
-  const [terminalDimensions, setTerminalDimensions] = useState({columns: MAP_WIDTH, rows: 24})
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [controlsOpen, setControlsOpen] = useState(false)
   const [gameSettingsOpen, setGameSettingsOpen] = useState(false)
   const [gameHistoryOpen, setGameHistoryOpen] = useState(false)
-  const [cacheConfirmOpen, setCacheConfirmOpen] = useState(false)
-  const [busy, setBusy] = useState<'chat' | 'translate' | 'test' | 'save' | 'cache' | ''>('')
+  const [busy, setBusy] = useState<'chat' | 'test' | 'save' | ''>('')
   const [gameBusy, setGameBusy] = useState<'start' | 'stop' | 'save' | 'choose' | 'detect' | 'import' | ''>('')
-  const [cacheEntries, setCacheEntries] = useState(0)
   const [notice, setNotice] = useState('')
 
   const terminalHostRef = useRef<HTMLDivElement>(null)
-  const translatedTerminalHostRef = useRef<HTMLDivElement>(null)
   const nativeHostRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  const translationPanelRef = useRef<HTMLElement>(null)
   const gameStatusRef = useRef(gameStatus)
   const chatListRef = useRef<HTMLDivElement>(null)
   const nativeDirectionRef = useRef('')
 
-  const {terminalRef, translatedTerminalRef, fitAddonRef} = useGameTerminal({
+  const {terminalRef, fitAddonRef} = useGameTerminal({
     hostRef: terminalHostRef,
-    translatedHostRef: translatedTerminalHostRef,
     gameStatusRef,
     onGameContent: setGameContent,
-    onDimensions: setTerminalDimensions,
     onNativeGame: setNativeGame,
     onGameHistoryOpen: setGameHistoryOpen,
     onStatus: setGameStatus,
@@ -76,35 +65,15 @@ function App() {
   })
 
   const contextSummary = useMemo(() => gameContent.trim().slice(-12000), [gameContent])
-  const translatableContent = useMemo(() => nativeGame.active ? nativeTranslationText(nativeGame) : gameContent, [nativeGame, gameContent])
-  const {translation, setTranslation, translationSource, setTranslationSource, translationMeta, setTranslationMeta, translating, translate, resetAutoTranslation, resetTranslationKey} = useAutoTranslation({
-    config,
-    autoTranslate,
-    targetLanguage,
-    translatableContent,
-    terminalDimensions,
-    initialTranslation: DEMO_TRANSLATION,
-    initialTranslationSource: DEMO_GAME,
-    onCacheStats: setCacheEntries,
-    onNotice: setNotice,
-    onOpenSettings: () => setSettingsOpen(true),
-  })
-  const translatedNativeGrid = useMemo(() => {
-    const visibleTranslation = translatableContent === translationSource ? translation : translatableContent
-    return alignTranslationToGrid(translatableContent, visibleTranslation, MAP_WIDTH, Math.max(3, translatableContent.split('\n').length))
-  }, [translatableContent, translation, translationSource])
-
   useEffect(() => {
     gameStatusRef.current = gameStatus
   }, [gameStatus])
 
   useEffect(() => {
-    Promise.all([AIService.GetConfig(), AIService.GetCacheStats()])
-      .then(([loadedConfig, stats]) => {
+    AIService.GetConfig()
+      .then(loadedConfig => {
         setConfig(loadedConfig)
         setDraft({...loadedConfig, apiKey: ''})
-        setTargetLanguage(loadedConfig.targetLanguage)
-        setCacheEntries(stats.entries)
       })
       .catch(() => {
         // Vite browser preview has no native Wails bridge.
@@ -130,18 +99,7 @@ function App() {
   }, [gameSettingsOpen])
 
   useEffect(() => {
-    const terminal = translatedTerminalRef.current
-    if (!terminal) return
-    const sourceMatches = gameContent === translationSource
-    const visibleTranslation = sourceMatches ? translation : gameContent
-    const lines = alignTranslationToGrid(gameContent, visibleTranslation, terminalDimensions.columns, terminalDimensions.rows)
-    const output = lines.map((line, row) => `\x1b[${row + 1};1H${line}`).join('')
-    terminal.write(`\x1b[2J\x1b[H${output}`)
-  }, [gameContent, translation, translationSource, terminalDimensions])
-
-  useEffect(() => {
     if (!nativeGame.active) return
-    setTerminalDimensions({columns: MAP_WIDTH, rows: 24})
     setGameContent(nativeSnapshot(nativeGame))
   }, [nativeGame])
 
@@ -155,10 +113,6 @@ function App() {
   }, [messages])
 
   useEffect(() => {
-    localStorage.setItem('nethack-auto-translate', String(autoTranslate))
-  }, [autoTranslate])
-
-  useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(''), 3200)
     return () => window.clearTimeout(timer)
@@ -170,9 +124,6 @@ function App() {
     setNativeGame(emptyNativeGame)
     terminal.reset()
     terminal.write(DEMO_GAME.replace(/\n/g, '\r\n'), () => setGameContent(terminalScreen(terminal)))
-    setTranslation(DEMO_TRANSLATION)
-    setTranslationSource(DEMO_GAME)
-    setTranslationMeta('示例译文')
   }
 
   const startGame = async (launchConfig: GameConfig = gameDraft) => {
@@ -448,8 +399,6 @@ function App() {
       const saved = await AIService.SaveConfig(draft)
       setConfig(saved)
       setDraft({...saved, apiKey: ''})
-      setTargetLanguage(saved.targetLanguage)
-      resetAutoTranslation()
       setSettingsOpen(false)
       setNotice('AI 设置已保存')
     } catch (error) {
@@ -472,32 +421,6 @@ function App() {
     }
   }
 
-  const requestClearCache = () => {
-    if (busy || translating) return
-    if (cacheEntries === 0) {
-      setNotice('翻译缓存目前为空')
-      return
-    }
-    setCacheConfirmOpen(true)
-  }
-
-  const clearCache = async () => {
-    if (busy || translating || cacheEntries === 0) return
-    setCacheConfirmOpen(false)
-    setBusy('cache')
-    setNotice('正在清除翻译缓存…')
-    try {
-      await AIService.ClearTranslationCache()
-      setCacheEntries(0)
-      resetTranslationKey()
-      setNotice('翻译缓存已清空')
-    } catch (error) {
-      setNotice(getErrorMessage(error))
-    } finally {
-      setBusy('')
-    }
-  }
-
   const resetConversation = () => {
     setMessages([])
     setNotice('对话记录已清空')
@@ -506,11 +429,6 @@ function App() {
   const openGameEditor = () => {
     setActiveEditor('game')
     window.requestAnimationFrame(() => nativeHostRef.current?.focus())
-  }
-
-  const openTranslation = () => {
-    openGameEditor()
-    window.requestAnimationFrame(() => translationPanelRef.current?.scrollIntoView({block: 'nearest'}))
   }
 
   const focusComposer = () => composerRef.current?.focus()
@@ -538,11 +456,9 @@ function App() {
         <Explorer
           activeEditor={activeEditor}
           gameStatus={gameStatus}
-          translating={translating}
           messagesCount={messages.length}
           onOpenGame={openGameEditor}
           onOpenSource={() => setActiveEditor('source')}
-          onOpenTranslation={openTranslation}
           onFocusComposer={focusComposer}
           onOpenGameSettings={() => setGameSettingsOpen(true)}
         />
@@ -564,24 +480,6 @@ function App() {
             <div className="game-stage" ref={nativeHostRef} tabIndex={0} onKeyDown={handleNativeKey} onKeyUp={handleNativeKeyUp} onBlur={() => { nativeDirectionRef.current = '' }} onWheel={event => { if (nativeGame.active) event.preventDefault() }}>
               <div ref={terminalHostRef} className={`game-terminal ${nativeGame.active ? 'terminal-hidden' : ''}`} aria-label="NetHack 游戏终端" />
               {nativeGame.active && <NativeGameSurface model={nativeGame} onInput={sendNativeInput} onPointer={sendNativePointer} />}
-            </div>
-          </section>
-
-          <section ref={translationPanelRef} className={`panel translation-panel${activeEditor === 'source' ? ' workspace-panel-hidden' : ''}`} aria-hidden={activeEditor === 'source'}>
-            <div className="panel-header">
-              <div className="panel-title"><span className="tab-file-icon md-file">M↓</span><div><strong>translation.md</strong><small>{translationMeta} · cache {cacheEntries}</small></div></div>
-              <div className="panel-tools translation-tools">
-                <label className={`auto-toggle ${autoTranslate ? 'enabled' : ''}`} title="画面稳定 0.45 秒后自动翻译"><input type="checkbox" checked={autoTranslate} onChange={event => setAutoTranslate(event.target.checked)} /><i /><span>自动</span></label>
-                <select value={targetLanguage} onChange={event => setTargetLanguage(event.target.value)} aria-label="目的语言">
-                  {LANGUAGES.map(language => <option key={language}>{language}</option>)}
-                </select>
-                <button className="clear-cache-button" onClick={requestClearCache} disabled={cacheEntries === 0 || translating || busy !== ''} title="清除全部翻译缓存">{busy === 'cache' ? '清理中…' : '清缓存'}</button>
-                <button className="accent-button" onClick={translate} disabled={translating}>{translating ? '翻译中…' : '立即翻译'}</button>
-              </div>
-            </div>
-            <div className="game-stage translation-stage">
-              <div ref={translatedTerminalHostRef} className={`game-terminal translated-terminal ${nativeGame.active ? 'terminal-hidden' : ''}`} aria-label="NetHack 对齐翻译终端" />
-              {nativeGame.active && <NativeGameSurface model={nativeGame} translatedGrid={translatedNativeGrid} onInput={sendNativeInput} onPointer={sendNativePointer} />}
             </div>
           </section>
 
@@ -636,11 +534,8 @@ function App() {
           setDraft={setDraft}
           config={config}
           busy={busy}
-          translating={translating}
-          cacheEntries={cacheEntries}
           onTest={testConnection}
           onSave={saveConfig}
-          onClearCache={requestClearCache}
         />
       )}
 
@@ -659,8 +554,6 @@ function App() {
           onSelectCandidate={selectCandidate}
         />
       )}
-
-      {cacheConfirmOpen && <CacheConfirmModal onClose={() => setCacheConfirmOpen(false)} cacheEntries={cacheEntries} onConfirm={clearCache} />}
 
       {gameHistoryOpen && <HistoryModal onClose={() => setGameHistoryOpen(false)} messages={nativeGame.messages} />}
 

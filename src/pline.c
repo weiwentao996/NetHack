@@ -369,7 +369,11 @@ You(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    vpline(YouMessage(tmp, "", line), the_args);
+#else
     vpline(YouMessage(tmp, "You ", line), the_args);
+#endif
     va_end(the_args);
 }
 
@@ -380,7 +384,11 @@ Your(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    vpline(YouMessage(tmp, "", line), the_args);
+#else
     vpline(YouMessage(tmp, "Your ", line), the_args);
+#endif
     va_end(the_args);
 }
 
@@ -391,10 +399,17 @@ You_feel(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    if (Unaware)
+        YouPrefix(tmp, "", line);
+    else
+        YouPrefix(tmp, "", line);
+#else
     if (Unaware)
         YouPrefix(tmp, "You dream that you feel ", line);
     else
         YouPrefix(tmp, "You feel ", line);
+#endif
     vpline(strcat(tmp, line), the_args);
     va_end(the_args);
 }
@@ -406,7 +421,11 @@ You_cant(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    vpline(YouMessage(tmp, "", line), the_args);
+#else
     vpline(YouMessage(tmp, "You can't ", line), the_args);
+#endif
     va_end(the_args);
 }
 
@@ -417,7 +436,11 @@ pline_The(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    vpline(YouMessage(tmp, "", line), the_args);
+#else
     vpline(YouMessage(tmp, "The ", line), the_args);
+#endif
     va_end(the_args);
 }
 
@@ -428,7 +451,11 @@ There(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    vpline(YouMessage(tmp, "", line), the_args);
+#else
     vpline(YouMessage(tmp, "There ", line), the_args);
+#endif
     va_end(the_args);
 }
 
@@ -441,12 +468,16 @@ You_hear(const char *line, ...)
     if ((Deaf && !Unaware) || !flags.acoustics)
         return;
     va_start(the_args, line);
+#ifdef ZHLANG
+    YouPrefix(tmp, "", line);
+#else
     if (Underwater)
         YouPrefix(tmp, "You barely hear ", line);
     else if (Unaware)
         YouPrefix(tmp, "You dream that you hear ", line);
     else
         YouPrefix(tmp, "You hear ", line);  /* Deaf-aware */
+#endif
     vpline(strcat(tmp, line), the_args);
     va_end(the_args);
 }
@@ -458,12 +489,16 @@ You_see(const char *line, ...)
     char *tmp;
 
     va_start(the_args, line);
+#ifdef ZHLANG
+    YouPrefix(tmp, "", line);
+#else
     if (Unaware)
         YouPrefix(tmp, "You dream that you see ", line);
     else if (Blind) /* caller should have caught this... */
         YouPrefix(tmp, "You sense ", line);
     else
         YouPrefix(tmp, "You see ", line);
+#endif
     vpline(strcat(tmp, line), the_args);
     va_end(the_args);
 }
@@ -609,19 +644,38 @@ impossible(const char *s, ...)
         return;
     }
 
+#ifdef ZHLANG
+    Strcpy(pbuf2, "程序出错了！");
+    if (program_state.something_worth_saving)
+        Strcat(pbuf2, "（保存并重新加载可能可以解决此问题。）");
+#else
     Strcpy(pbuf2, "Program in disorder!");
     if (program_state.something_worth_saving)
         Strcat(pbuf2, "  (Saving and reloading may fix this problem.)");
+#endif
     pline("%s", pbuf2);
+#ifdef ZHLANG
+    pline("请向 %s 报告这些信息。", DEVTEAM_EMAIL);
+#else
     pline("Please report these messages to %s.", DEVTEAM_EMAIL);
+#endif
     if (sysopt.support) {
+#ifdef ZHLANG
+        pline("或者，联系本地支持：%s", sysopt.support);
+#else
         pline("Alternatively, contact local support: %s", sysopt.support);
+#endif
     }
 
 #ifdef CRASHREPORT
     if (sysopt.crashreporturl) {
-        boolean report = ('y' == yn_function("Report now?", ynchars,
-                                             'n', FALSE));
+        boolean report = ('y' == yn_function(
+#ifdef ZHLANG
+                                              "立即报告？",
+#else
+                                              "Report now?",
+#endif
+                                              ynchars, 'n', FALSE));
 
         raw_print(""); /* prove to the user the character was accepted */
         if (report) {
@@ -667,7 +721,11 @@ execplinehandler(const char *line)
     } else if (f == -1) {
         perror((char *) 0);
         use_pline_handler = FALSE;
+#ifdef ZHLANG
+        pline("%s", "创建消息处理程序进程失败。");
+#else
         pline("%s", "Fork to message handler failed.");
+#endif
     }
 #elif defined(WIN32)
     {

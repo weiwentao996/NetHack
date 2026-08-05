@@ -1,0 +1,9 @@
+NetHack official 16x16 tiles
+
+Source: https://github.com/NetHack/NetHack
+Files: win/share/monsters.txt, win/share/objects.txt, win/share/other.txt
+Original tile art: Warwick Allison
+
+This PNG is a generated sprite sheet from the official NetHack tile text
+sources. It is distributed under the NetHack General Public License; see
+the repository's dat/license file for the complete license terms.

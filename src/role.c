@@ -29,7 +29,21 @@
 
 const struct Role roles[NUM_ROLES+1] = {
     { { "Archeologist", 0 },
+#ifdef ZHLANG
+      { { "考古学家", 0 },
+#else
       { { "Digger", 0 },
+#endif
+#ifdef ZHLANG
+        { "田野工作者", 0 },
+        { "调查员", 0 },
+        { "发掘者", 0 },
+        { "挖掘者", 0 },
+        { "洞穴探险家", 0 },
+        { "洞穴学家", 0 },
+        { "收藏家", 0 },
+        { "馆长", 0 } },
+#else
         { "Field Worker", 0 },
         { "Investigator", 0 },
         { "Exhumer", 0 },
@@ -38,6 +52,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Speleologist", 0 },
         { "Collector", 0 },
         { "Curator", 0 } },
+#endif
       "Quetzalcoatl", "Camaxtli", "Huhetotl", /* Central American */
       "Arc",
       "the College of Archeology",
@@ -69,7 +84,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_MAGIC_MAPPING,
       -4 },
+#ifdef ZHLANG
+    { { "野蛮人", 0 },
+#else
     { { "Barbarian", 0 },
+#endif
+#ifdef ZHLANG
+      { { "掠夺者", "女掠夺者" },
+        { "劫掠者", 0 },
+        { "强盗", 0 },
+        { "匪徒", 0 },
+        { "袭击者", 0 },
+        { "掠夺者", 0 },
+        { "屠戮者", 0 },
+        { "酋长", "女酋长" },
+        { "征服者", "女征服者" } },
+#else
       { { "Plunderer", "Plunderess" },
         { "Pillager", 0 },
         { "Bandit", 0 },
@@ -79,6 +109,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Slayer", 0 },
         { "Chieftain", "Chieftainess" },
         { "Conqueror", "Conqueress" } },
+#endif
       "Mitra", "Crom", "Set", /* Hyborian */
       "Bar",
       "the Camp of the Duali Tribe",
@@ -110,7 +141,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_HASTE_SELF,
       -4 },
+#ifdef ZHLANG
+    { { "穴居人", "穴居女" },
+#else
     { { "Caveman", "Cavewoman" },
+#endif
+#ifdef ZHLANG
+      { { "穴居人", 0 },
+        { "原住民", 0 },
+        { "流浪者", 0 },
+        { "漂泊者", 0 },
+        { "旅人", 0 },
+        { "漫游者", 0 },
+        { "游牧者", 0 },
+        { "游荡者", 0 },
+        { "开拓者", 0 } },
+#else
       { { "Troglodyte", 0 },
         { "Aborigine", 0 },
         { "Wanderer", 0 },
@@ -120,6 +166,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Nomad", 0 },
         { "Rover", 0 },
         { "Pioneer", 0 } },
+#endif
       "Anu", "_Ishtar", "Anshar", /* Babylonian */
       "Cav",
       "the Caves of the Ancestors",
@@ -151,7 +198,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_DIG,
       -4 },
+#ifdef ZHLANG
+    { { "治疗师", 0 },
+#else
     { { "Healer", 0 },
+#endif
+#ifdef ZHLANG
+      { { "草药师", 0 },
+        { "经验医者", 0 },
+        { "入殓师", 0 },
+        { "包扎师", 0 },
+        { "骨科医", "女骨科医" },
+        { "草药医", 0 },
+        { "医师", "女医师" },
+        { "内科医生", 0 },
+        { "外科医生", 0 } },
+#else
       { { "Rhizotomist", 0 },
         { "Empiric", 0 },
         { "Embalmer", 0 },
@@ -161,6 +223,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Magister", "Magistra" },
         { "Physician", 0 },
         { "Chirurgeon", 0 } },
+#endif
       "_Athena", "Hermes", "Poseidon", /* Greek */
       "Hea",
       "the Temple of Epidaurus",
@@ -191,7 +254,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_WIS,
       SPE_CURE_SICKNESS,
       -4 },
+#ifdef ZHLANG
+    { { "骑士", 0 },
+#else
     { { "Knight", 0 },
+#endif
+#ifdef ZHLANG
+      { { "豪侠", 0 },
+        { "随从", 0 },
+        { "单身骑士", 0 },
+        { "中士", 0 },
+        { "骑士", 0 },
+        { "方旗骑士", 0 },
+        { "骑士", "女骑士" },
+        { "领主", "夫人" },
+        { "圣骑士", 0 } },
+#else
       { { "Gallant", 0 },
         { "Esquire", 0 },
         { "Bachelor", 0 },
@@ -201,6 +279,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Chevalier", "Chevaliere" },
         { "Seignieur", "Dame" },
         { "Paladin", 0 } },
+#endif
       "Lugh", "_Brigit", "Manannan Mac Lir", /* Celtic */
       "Kni",
       "Camelot Castle",
@@ -231,7 +310,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_WIS,
       SPE_TURN_UNDEAD,
       -4 },
+#ifdef ZHLANG
+    { { "武僧", 0 },
+#else
     { { "Monk", 0 },
+#endif
+#ifdef ZHLANG
+      { { "见习", 0 },
+        { "新手", 0 },
+        { "入门", 0 },
+        { "石之学徒", 0 },
+        { "水之学徒", 0 },
+        { "金之学徒", 0 },
+        { "风之学徒", 0 },
+        { "火之学徒", 0 },
+        { "大师", 0 } },
+#else
       { { "Candidate", 0 },
         { "Novice", 0 },
         { "Initiate", 0 },
@@ -241,6 +335,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Student of Winds", 0 },
         { "Student of Fire", 0 },
         { "Master", 0 } },
+#endif
       "Shan Lai Ching", "Chih Sung-tzu", "Huan Ti", /* Chinese */
       "Mon",
       "the Monastery of Chan-Sune",
@@ -272,7 +367,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_WIS,
       SPE_RESTORE_ABILITY,
       -4 },
+#ifdef ZHLANG
+    { { "祭司", "女祭司" },
+#else
     { { "Priest", "Priestess" },
+#endif
+#ifdef ZHLANG
+      { { "见习", 0 },
+        { "侍僧", 0 },
+        { "能手", 0 },
+        { "祭司", "女祭司" },
+        { "副牧师", 0 },
+        { "教士", "女教士" },
+        { "喇嘛", 0 },
+        { "主教", "女主教" },
+        { "大祭司", "女大祭司" } },
+#else
       { { "Aspirant", 0 },
         { "Acolyte", 0 },
         { "Adept", 0 },
@@ -282,6 +392,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Lama", 0 },
         { "Patriarch", "Matriarch" },
         { "High Priest", "High Priestess" } },
+#endif
       0, 0, 0, /* deities from a randomly chosen other role will be used */
       "Pri",
       "the Great Temple",
@@ -315,7 +426,22 @@ const struct Role roles[NUM_ROLES+1] = {
       -4 },
     /* Note:  Rogue precedes Ranger so that use of `-R' on the command line
        retains its traditional meaning. */
+#ifdef ZHLANG
+    { { "游荡者", 0 },
+#else
     { { "Rogue", 0 },
+#endif
+#ifdef ZHLANG
+      { { "拦路贼", 0 },
+        { "扒手", 0 },
+        { "游荡者", 0 },
+        { "小偷", 0 },
+        { "强盗", 0 },
+        { "夜贼", 0 },
+        { "窃贼", 0 },
+        { "惯偷", "女惯偷" },
+        { "大盗", 0 } },
+#else
       { { "Footpad", 0 },
         { "Cutpurse", 0 },
         { "Rogue", 0 },
@@ -325,6 +451,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Filcher", 0 },
         { "Magsman", "Magswoman" },
         { "Thief", 0 } },
+#endif
       "Issek", "Mog", "Kos", /* Nehwon */
       "Rog",
       "the Thieves' Guild Hall",
@@ -355,7 +482,36 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_DETECT_TREASURE,
       -4 },
+#ifdef ZHLANG
+    { { "游侠", 0 },
+#else
     { { "Ranger", 0 },
+#endif
+#ifdef ZHLANG
+      {
+#if 0 /* OBSOLETE */
+        {"埃戴尔", "埃莱丝"},
+        {"埃戴尔", "埃莱丝"},         /* elf-maid */
+        {"奥赫塔", "奥赫蒂"},          /* warrior */
+        {"卡诺", "卡妮"},          /* commander (Q.) ['a] educated guess,
+                                          until further research- SAC */
+        {"阿兰杜尔","阿兰杜丽埃尔"}, /* king's servant, minister (Q.) - guess */
+        {"希尔", "希丽尔"},      /* lord, lady (S.) ['ir] */
+        {"阿瑞德海尔", "阿尔温"},      /* noble elf, maiden (S.) */
+        {"埃尔尼尔", "埃伦塔丽埃尔"}, /* prince (S.), elf-maiden (Q.) */
+        {"埃伦塔", "埃伦塔丽"},   /* Star-king, -queen (Q.) */
+        "索洛诺尔·塞兰迪拉", "艾尔德丽·费恩雅", "罗丝", /* Elven */
+#endif
+        { "新手", 0 },
+        { "瞭望者", 0 },
+        { "开路先锋", 0 },
+        { "侦察兵", "女侦察兵" },
+        { "斥候", 0 },
+        { "弩手", 0 },
+        { "弓箭手", 0 },
+        { "神射手", 0 },
+        { "神枪手", "女神枪手" } },
+#else
       {
 #if 0 /* OBSOLETE */
         {"Edhel",   "Elleth"},
@@ -379,6 +535,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Archer", 0 },
         { "Sharpshooter", 0 },
         { "Marksman", "Markswoman" } },
+#endif
       "Mercury", "_Venus", "Mars", /* Roman/planets */
       "Ran",
       "Orion's camp",
@@ -410,7 +567,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_INVISIBILITY,
       -4 },
+#ifdef ZHLANG
+    { { "武士", 0 },
+#else
     { { "Samurai", 0 },
+#endif
+#ifdef ZHLANG
+      { { "旗本", 0 },
+        { "浪人", 0 },
+        { "忍者", "女忍" },
+        { "城主", 0 },
+        { "领主", 0 },
+        { "国主", 0 },
+        { "大名", 0 },
+        { "公卿", 0 },
+        { "将军", 0 } },
+#else
       { { "Hatamoto", 0 },       /* Banner Knight */
         { "Ronin", 0 },          /* no allegiance */
         { "Ninja", "Kunoichi" }, /* secret society */
@@ -420,6 +592,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Daimyo", 0 },         /* a samurai lord */
         { "Kuge", 0 },           /* Noble of the Court */
         { "Shogun", 0 } },       /* supreme commander, warlord */
+#endif
       "_Amaterasu Omikami", "Raijin", "Susanowo", /* Japanese */
       "Sam",
       "the Castle of the Taro Clan",
@@ -450,7 +623,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_CLAIRVOYANCE,
       -4 },
+#ifdef ZHLANG
+    { { "游客", 0 },
+#else
     { { "Tourist", 0 },
+#endif
+#ifdef ZHLANG
+      { { "漫步者", 0 },
+        { "观光客", 0 },
+        { "远足者", 0 },
+        { "旅行者", "女旅行者" },
+        { "旅客", 0 },
+        { "旅途者", 0 },
+        { "航海者", 0 },
+        { "探险家", 0 },
+        { "冒险家", 0 } },
+#else
       { { "Rambler", 0 },
         { "Sightseer", 0 },
         { "Excursionist", 0 },
@@ -460,6 +648,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Voyager", 0 },
         { "Explorer", 0 },
         { "Adventurer", 0 } },
+#endif
       "Blind Io", "_The Lady", "Offler", /* Discworld */
       "Tou",
       "Ankh-Morpork",
@@ -490,7 +679,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_INT,
       SPE_CHARM_MONSTER,
       -4 },
+#ifdef ZHLANG
+    { { "女武神", 0 },
+#else
     { { "Valkyrie", 0 },
+#endif
+#ifdef ZHLANG
+      { { "见习", 0 },
+        { "散兵", 0 },
+        { "斗士", 0 },
+        { "士兵", "女兵" },
+        { "战士", 0 },
+        { "剑客", 0 },
+        { "英雄", "女英雄" },
+        { "冠军", 0 },
+        { "领主", "女领主" } },
+#else
       { { "Stripling", 0 },
         { "Skirmisher", 0 },
         { "Fighter", 0 },
@@ -500,6 +704,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Hero", "Heroine" },
         { "Champion", 0 },
         { "Lord", "Lady" } },
+#endif
       "Tyr", "Odin", "Loki", /* Norse */
       "Val",
       "the Shrine of Destiny",
@@ -530,7 +735,22 @@ const struct Role roles[NUM_ROLES+1] = {
       A_WIS,
       SPE_CONE_OF_COLD,
       -4 },
+#ifdef ZHLANG
+    { { "法师", 0 },
+#else
     { { "Wizard", 0 },
+#endif
+#ifdef ZHLANG
+      { { "召唤师", 0 },
+        { "咒术师", 0 },
+        { "奇术师", 0 },
+        { "魔术师", 0 },
+        { "附魔师", "女附魔师" },
+        { "术士", "女术士" },
+        { "死灵法师", 0 },
+        { "大法师", 0 },
+        { "贤者", 0 } },
+#else
       { { "Evoker", 0 },
         { "Conjurer", 0 },
         { "Thaumaturge", 0 },
@@ -540,6 +760,7 @@ const struct Role roles[NUM_ROLES+1] = {
         { "Necromancer", 0 },
         { "Wizard", 0 },
         { "Mage", 0 } },
+#endif
       "Ptah", "Thoth", "Anhur", /* Egyptian */
       "Wiz",
       "the Lonely Tower",
@@ -1832,21 +2053,38 @@ role_menu_extra(int which, winid where, boolean preselect)
     c = flags.initrace;
     switch (which) {
     case RS_NAME:
+#ifdef ZHLANG
+        what = "名称";
+#else
         what = "name";
+#endif
         break;
     case RS_ROLE:
+#ifdef ZHLANG
+        what = "职业";
+#else
         what = "role";
+#endif
         f = r;
         for (i = 0; i < SIZE(roles) - 1; ++i)
             if (i != f && !gr.rfilter.roles[i])
                 break;
         if (i == SIZE(roles) - 1) {
+#ifdef ZHLANG
+            constrainer = "筛选条件";
+            forcedvalue = "职业";
+#else
             constrainer = "filter";
             forcedvalue = "role";
+#endif
         }
         break;
     case RS_RACE:
+#ifdef ZHLANG
+        what = "种族";
+#else
         what = "race";
+#endif
         f = flags.initrace;
         c = ROLE_NONE; /* override player's setting */
         if (r >= 0) {
@@ -1854,19 +2092,32 @@ role_menu_extra(int which, winid where, boolean preselect)
             if (allowmask == MH_HUMAN)
                 c = 0; /* races[human] */
             if (c >= 0) {
+#ifdef ZHLANG
+                constrainer = "职业";
+#else
                 constrainer = "role";
+#endif
                 forcedvalue = races[c].noun;
             } else if (f >= 0 && ((allowmask & ~gr.rfilter.mask)
                                   == races[f].selfmask)) {
                 /* if there is only one race choice available due to user
                    options disallowing others, race menu entry is disabled */
+#ifdef ZHLANG
+                constrainer = "筛选条件";
+                forcedvalue = "种族";
+#else
                 constrainer = "filter";
                 forcedvalue = "race";
+#endif
             }
         }
         break;
     case RS_GENDER:
+#ifdef ZHLANG
+        what = "性别";
+#else
         what = "gender";
+#endif
         f = flags.initgend;
         gend = ROLE_NONE;
         if (r >= 0) {
@@ -1876,19 +2127,32 @@ role_menu_extra(int which, winid where, boolean preselect)
             else if (allowmask == ROLE_FEMALE)
                 gend = 1; /* genders[female] */
             if (gend >= 0) {
+#ifdef ZHLANG
+                constrainer = "职业";
+#else
                 constrainer = "role";
+#endif
                 forcedvalue = genders[gend].adj;
             } else if (f >= 0 && ((allowmask & ~gr.rfilter.mask)
                                   == genders[f].allow)) {
                 /* if there is only one gender choice available due to user
                    options disallowing other, gender menu entry is disabled */
+#ifdef ZHLANG
+                constrainer = "筛选条件";
+                forcedvalue = "性别";
+#else
                 constrainer = "filter";
                 forcedvalue = "gender";
+#endif
             }
         }
         break;
     case RS_ALGNMNT:
+#ifdef ZHLANG
+        what = "阵营";
+#else
         what = "alignment";
+#endif
         f = flags.initalign;
         a = ROLE_NONE;
         if (r >= 0) {
@@ -1900,7 +2164,11 @@ role_menu_extra(int which, winid where, boolean preselect)
             else if (allowmask == AM_CHAOTIC)
                 a = 2; /* aligns[chaotic] */
             if (a >= 0)
+#ifdef ZHLANG
+                constrainer = "职业";
+#else
                 constrainer = "role";
+#endif
         }
         if (c >= 0 && !constrainer) {
             allowmask = races[c].allow & ROLE_ALIGNMASK;
@@ -1911,14 +2179,23 @@ role_menu_extra(int which, winid where, boolean preselect)
             else if (allowmask == AM_CHAOTIC)
                 a = 2; /* aligns[chaotic] */
             if (a >= 0)
+#ifdef ZHLANG
+                constrainer = "种族";
+#else
                 constrainer = "race";
+#endif
         }
         if (f >= 0 && !constrainer
             && (ROLE_ALIGNMASK & ~gr.rfilter.mask) == aligns[f].allow) {
             /* if there is only one alignment choice available due to user
                options disallowing others, algn menu entry is disabled */
+#ifdef ZHLANG
+            constrainer = "筛选条件";
+            forcedvalue = "阵营";
+#else
             constrainer = "filter";
             forcedvalue = "alignment";
+#endif
         }
         if (a >= 0)
             forcedvalue = aligns[a].adj;
@@ -1929,30 +2206,51 @@ role_menu_extra(int which, winid where, boolean preselect)
     if (constrainer) {
         any.a_int = 0;
         /* use four spaces of padding to fake a grayed out menu choice */
+#ifdef ZHLANG
+        Sprintf(buf, "%4s%s限定为%s", "", constrainer, forcedvalue);
+#else
         Sprintf(buf, "%4s%s forces %s", "", constrainer, forcedvalue);
+#endif
         add_menu_str(where, buf);
     } else if (what) {
         any.a_int = RS_menu_arg(which);
+#ifdef ZHLANG
+        Sprintf(buf, "%s%s", (f >= 0) ? "重新选择" : "先选择", what);
+#else
         Sprintf(buf, "Pick%s %s first", (f >= 0) ? " another" : "", what);
+#endif
         add_menu(where, &nul_glyphinfo, &any, RS_menu_let[which], 0,
                  ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
     } else if (which == RS_filter) {
         char setfiltering[40];
 
         any.a_int = RS_menu_arg(RS_filter);
+#ifdef ZHLANG
+        Sprintf(setfiltering, "%s角色筛选条件",
+                gotrolefilter() ? "重置" : "设置");
+#else
         Sprintf(setfiltering, "%s role/race/&c filtering",
                 gotrolefilter() ? "Reset" : "Set");
+#endif
         add_menu(where, &nul_glyphinfo, &any, '~', 0, ATR_NONE,
                  clr, setfiltering, MENU_ITEMFLAGS_NONE);
     } else if (which == ROLE_RANDOM) {
         any.a_int = ROLE_RANDOM;
         add_menu(where, &nul_glyphinfo, &any, '*', 0,
+#ifdef ZHLANG
+                 ATR_NONE, clr, "随机选择",
+#else
                  ATR_NONE, clr, "Random",
+#endif
                  preselect ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE);
     } else if (which == ROLE_NONE) {
         any.a_int = ROLE_NONE;
         add_menu(where, &nul_glyphinfo, &any, 'q', 0,
+#ifdef ZHLANG
+                 ATR_NONE, clr, "退出",
+#else
                  ATR_NONE, clr, "Quit",
+#endif
                  preselect ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE);
     } else {
         impossible("role_menu_extra: bad arg (%d)", which);
@@ -2144,15 +2442,35 @@ Goodbye(void)
 {
     switch (Role_switch) {
     case PM_KNIGHT:
+#ifdef ZHLANG
+        return "再会";
+#else
         return "Fare thee well"; /* Olde English */
+#endif
     case PM_SAMURAI:
+#ifdef ZHLANG
+        return "再见";
+#else
         return "Sayonara"; /* Japanese */
+#endif
     case PM_TOURIST:
+#ifdef ZHLANG
+        return "再见";
+#else
         return "Aloha"; /* Hawaiian */
+#endif
     case PM_VALKYRIE:
+#ifdef ZHLANG
+        return "再见";
+#else
         return "Farvel"; /* Norse */
+#endif
     default:
+#ifdef ZHLANG
+        return "再见";
+#else
         return "Goodbye";
+#endif
     }
 }
 
@@ -2299,7 +2617,11 @@ genl_player_setup(int screenheight)
                     /* pick a random role */
                     k = pick_role(RACE, GEND, ALGN, PICK_RANDOM);
                     if (k < 0) {
+#ifdef ZHLANG
+                        pline("不兼容的职业！");
+#else
                         pline("Incompatible role!");
+#endif
                         k = randrole(FALSE);
                     }
                 } else {
@@ -2320,7 +2642,11 @@ genl_player_setup(int screenheight)
                     role_menu_extra(RS_ALGNMNT, win, FALSE);
                     role_menu_extra(RS_filter, win, FALSE);
                     role_menu_extra(ROLE_NONE, win, FALSE); /* quit */
+#ifdef ZHLANG
+                    Strcpy(pbuf, "选择职业");
+#else
                     Strcpy(pbuf, "Pick a role or profession");
+#endif
                     end_menu(win, pbuf);
                     n = select_menu(win, PICK_ONE, &selected);
                     /*
@@ -2380,7 +2706,11 @@ genl_player_setup(int screenheight)
                 if (pick4u == 'y' || pick4u == 'a' || RACE == ROLE_RANDOM) {
                     k = pick_race(ROLE, GEND, ALGN, PICK_RANDOM);
                     if (k < 0) {
+#ifdef ZHLANG
+                        pline("不兼容的种族！");
+#else
                         pline("Incompatible race!");
+#endif
                         k = randrace(ROLE);
                     }
                 } else { /* pick4u == 'n' */
@@ -2414,7 +2744,11 @@ genl_player_setup(int screenheight)
                         role_menu_extra(RS_ALGNMNT, win, FALSE);
                         role_menu_extra(RS_filter, win, FALSE);
                         role_menu_extra(ROLE_NONE, win, FALSE); /* quit */
+#ifdef ZHLANG
+                        Strcpy(pbuf, "选择种族");
+#else
                         Strcpy(pbuf, "Pick a race or species");
+#endif
                         end_menu(win, pbuf);
                         n = select_menu(win, PICK_ONE, &selected);
                         if (n > 0) {
@@ -2468,7 +2802,11 @@ genl_player_setup(int screenheight)
                 if (pick4u == 'y' || pick4u == 'a' || GEND == ROLE_RANDOM) {
                     k = pick_gend(ROLE, RACE, ALGN, PICK_RANDOM);
                     if (k < 0) {
+#ifdef ZHLANG
+                        pline("不兼容的性别！");
+#else
                         pline("Incompatible gender!");
+#endif
                         k = randgend(ROLE, RACE);
                     }
                 } else { /* pick4u == 'n' */
@@ -2502,7 +2840,11 @@ genl_player_setup(int screenheight)
                         role_menu_extra(RS_ALGNMNT, win, FALSE);
                         role_menu_extra(RS_filter, win, FALSE);
                         role_menu_extra(ROLE_NONE, win, FALSE); /* quit */
+#ifdef ZHLANG
+                        Strcpy(pbuf, "选择性别");
+#else
                         Strcpy(pbuf, "Pick a gender or sex");
+#endif
                         end_menu(win, pbuf);
                         n = select_menu(win, PICK_ONE, &selected);
                         if (n > 0) {
@@ -2556,7 +2898,11 @@ genl_player_setup(int screenheight)
                 if (pick4u == 'y' || pick4u == 'a' || ALGN == ROLE_RANDOM) {
                     k = pick_align(ROLE, RACE, GEND, PICK_RANDOM);
                     if (k < 0) {
+#ifdef ZHLANG
+                        pline("不兼容的阵营！");
+#else
                         pline("Incompatible alignment!");
+#endif
                         k = randalign(ROLE, RACE);
                     }
                 } else { /* pick4u == 'n' */
@@ -2588,7 +2934,11 @@ genl_player_setup(int screenheight)
                         role_menu_extra(RS_GENDER, win, FALSE);
                         role_menu_extra(RS_filter, win, FALSE);
                         role_menu_extra(ROLE_NONE, win, FALSE); /* quit */
+#ifdef ZHLANG
+                        Strcpy(pbuf, "选择阵营");
+#else
                         Strcpy(pbuf, "Pick an alignment or creed");
+#endif
                         end_menu(win, pbuf);
                         n = select_menu(win, PICK_ONE, &selected);
                         if (n > 0) {
@@ -2657,20 +3007,38 @@ genl_player_setup(int screenheight)
         /* [ynaq] menu choices */
         any.a_int = 1;
         add_menu(win, &nul_glyphinfo, &any, 'y', 0,
+#ifdef ZHLANG
+                 ATR_NONE, clr, "确认，开始冒险", MENU_ITEMFLAGS_SELECTED);
+#else
                  ATR_NONE, clr, "Yes; start game", MENU_ITEMFLAGS_SELECTED);
+#endif
         any.a_int = 2;
         add_menu(win, &nul_glyphinfo, &any, 'n', 0,
+#ifdef ZHLANG
+                 ATR_NONE, clr, "重新选择角色", MENU_ITEMFLAGS_NONE);
+#else
                  ATR_NONE, clr, "No; choose role again", MENU_ITEMFLAGS_NONE);
+#endif
         if (iflags.renameallowed) {
             any.a_int = 3;
             add_menu(win, &nul_glyphinfo, &any, 'a', 0, ATR_NONE,
+#ifdef ZHLANG
+                     clr, "修改角色名称",
+#else
                      clr, "Not yet; choose another name",
+#endif
                      MENU_ITEMFLAGS_NONE);
         }
         any.a_int = -1;
         add_menu(win, &nul_glyphinfo, &any, 'q', 0,
+#ifdef ZHLANG
+                 ATR_NONE, clr, "退出", MENU_ITEMFLAGS_NONE);
+        Sprintf(pbuf, "角色设定是否正确？ [yn%sq]",
+                iflags.renameallowed ? "a" : "");
+#else
                  ATR_NONE, clr, "Quit", MENU_ITEMFLAGS_NONE);
         Sprintf(pbuf, "Is this ok? [yn%sq]", iflags.renameallowed ? "a" : "");
+#endif
         end_menu(win, pbuf);
         n = select_menu(win, PICK_ONE, &selected);
         /* [pick-one menus with a preselected entry behave oddly...] */
@@ -2813,24 +3181,44 @@ plsel_startmenu(int ttyrows, int aspect)
        Samurai => Human+lawful, Valkyrie => female) */
     rigid_role_checks();
 
-    rolename = (ROLE < 0) ? "<role>"
+    rolename = (ROLE < 0)
+#ifdef ZHLANG
+               ? "<职业>"
+#else
+               ? "<role>"
+#endif
                : (GEND == 1 && roles[ROLE].name.f) ? roles[ROLE].name.f
                  : roles[ROLE].name.m;
     if (!svp.plname[0] || ROLE < 0 || RACE < 0 || GEND < 0 || ALGN < 0) {
         /* "<role> <race.noun> <gender> <alignment>" */
+#ifdef ZHLANG
+        Sprintf(qbuf, "职业：%.20s · 种族：%.20s · 性别：%.20s · 阵营：%.20s",
+                rolename,
+                (RACE < 0) ? "<种族>" : races[RACE].noun,
+                (GEND < 0) ? "<性别>" : genders[GEND].adj,
+                (ALGN < 0) ? "<阵营>" : aligns[ALGN].adj);
+#else
         Sprintf(qbuf, "%.20s %.20s %.20s %.20s",
                 rolename,
                 (RACE < 0) ? "<race>" : races[RACE].noun,
                 (GEND < 0) ? "<gender>" : genders[GEND].adj,
                 (ALGN < 0) ? "<alignment>" : aligns[ALGN].adj);
+#endif
     } else {
         /* "<name> the <alignment> <gender> <race.adjective> <role>" */
+#ifdef ZHLANG
+        Sprintf(qbuf,
+                "角色：%.20s · 职业：%.20s · 种族：%.20s · 性别：%.20s · 阵营：%.20s",
+                svp.plname, rolename, races[RACE].adj,
+                genders[GEND].adj, aligns[ALGN].adj);
+#else
         Sprintf(qbuf, "%.20s the %.20s %.20s %.20s %.20s",
                 svp.plname,
                 aligns[ALGN].adj,
                 genders[GEND].adj,
                 races[RACE].adj,
                 rolename);
+#endif
     }
 
     win = create_nhwindow(NHW_MENU);
@@ -2876,7 +3264,9 @@ setup_rolemenu(
             any.a_int = i + 1;
         else
             any.a_string = roles[i].name.m;
-        thisch = lowc(*roles[i].name.m);
+        /* Menu input is a byte protocol; localized UTF-8 names cannot be
+           used as accelerators.  File codes are stable ASCII identifiers. */
+        thisch = lowc(*roles[i].filecode);
         if (thisch == lastch)
             thisch = highc(thisch);
         Strcpy(rolenamebuf, roles[i].name.m);
@@ -2925,7 +3315,7 @@ setup_racemenu(
             any.a_int = i + 1;
         else
             any.a_string = races[i].noun;
-        this_ch = *races[i].noun;
+        this_ch = lowc(*races[i].filecode);
         /* filtering: picking race, so choose by first letter, with
            capital letter as unseen accelerator;
            !filtering: resetting filter rather than picking, choose by
@@ -2963,7 +3353,7 @@ setup_gendmenu(
             any.a_int = i + 1;
         else
             any.a_string = genders[i].adj;
-        this_ch = *genders[i].adj;
+        this_ch = lowc(*genders[i].filecode);
         /* (see setup_racemenu for explanation of selector letters
            and setup_rolemenu for preselection) */
         add_menu(win, &nul_glyphinfo, &any,
@@ -2999,7 +3389,7 @@ setup_algnmenu(
             any.a_int = i + 1;
         else
             any.a_string = aligns[i].adj;
-        this_ch = *aligns[i].adj;
+        this_ch = lowc(*aligns[i].filecode);
         /* (see setup_racemenu for explanation of selector letters
            and setup_rolemenu for preselection) */
         add_menu(win, &nul_glyphinfo, &any,

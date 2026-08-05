@@ -1,13 +1,11 @@
 import type {GameStatus} from '../../bindings/nethack/client'
 
-export function Explorer({activeEditor, gameStatus, translating, messagesCount, onOpenGame, onOpenSource, onOpenTranslation, onFocusComposer, onOpenGameSettings}: {
+export function Explorer({activeEditor, gameStatus, messagesCount, onOpenGame, onOpenSource, onFocusComposer, onOpenGameSettings}: {
   activeEditor: 'game' | 'source'
   gameStatus: GameStatus
-  translating: boolean
   messagesCount: number
   onOpenGame: () => void
   onOpenSource: () => void
-  onOpenTranslation: () => void
   onFocusComposer: () => void
   onOpenGameSettings: () => void
 }) {
@@ -18,7 +16,6 @@ export function Explorer({activeEditor, gameStatus, translating, messagesCount, 
       <div className="file-tree">
         <button className={activeEditor === 'game' ? 'selected' : ''} onClick={onOpenGame}><span className="file-icon nh-file">@</span><span>game.nh</span><i>{gameStatus.running ? 'M' : ''}</i></button>
         <button className={activeEditor === 'source' ? 'selected' : ''} onClick={onOpenSource}><span className="file-icon ts-file">TS</span><span>session_controller.ts</span></button>
-        <button onClick={onOpenTranslation}><span className="file-icon md-file">M↓</span><span>translation.md</span><i>{translating ? '●' : ''}</i></button>
         <button onClick={onFocusComposer}><span className="file-icon chat-file">AI</span><span>assistant.chat</span><i>{messagesCount || ''}</i></button>
         <button onClick={onOpenGameSettings}><span className="file-icon config-file">{ }</span><span>launch.json</span></button>
       </div>

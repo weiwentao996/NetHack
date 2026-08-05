@@ -1909,14 +1909,44 @@ getobj(
         compactify(bp);
     *ap = '\0';
 
+#ifdef ZHLANG
+    {
+        const char *verbs_en[] = { "drink","zap","throw","rub","wield",
+            "wear","read","apply","dip","eat","fire","put in","drop",
+            "take off","remove","quiver","ready","shoot","put on",
+            "sacrifice","offer","invoke","name","call","tip","stash",
+            "open","close","loot","pay","buy","spill","force",
+            "engrave","write","adjust","swap","pick up",NULL };
+        const char *verbs_zh[] = { "喝","施放","投掷","擦拭","挥舞",
+            "穿上","阅读","使用","浸泡","吃","发射","放入","丢弃",
+            "脱下","取下","装箭","装备","射击","戴上",
+            "献祭","供奉","激发","命名","称呼","倒出","存放",
+            "打开","关闭","搜刮","支付","购买","泼洒","撬开",
+            "雕刻","书写","调整","交换","捡起",NULL };
+        int vi;
+        for (vi = 0; verbs_en[vi]; vi++)
+            if (!strcmp(word, verbs_en[vi])) { word = verbs_zh[vi]; break; }
+    }
+#endif
+
     if (suggested == 0 && !forceprompt && !allownone) {
+#ifdef ZHLANG
+        You("没有任何东西可以%s。", word);
+#else
         You("don't have anything %sto %s.", inaccess ? "else " : "", word);
+#endif
         return (struct obj *) 0;
     }
     for (;;) {
         cnt = 0L;
         cntgiven = FALSE;
-        Sprintf(qbuf, "What do you want to %s?", word);
+        Sprintf(qbuf,
+#ifdef ZHLANG
+                "你想%s什么？",
+#else
+                "What do you want to %s?",
+#endif
+                word);
         if (gi.in_doagain) {
             ilet = readchar();
         } else if (iflags.force_invmenu) {
@@ -2588,7 +2618,11 @@ reroll_menu(void)
 
     add_menu(win, &nul_glyphinfo, &any, 0, 0, ATR_NONE, NO_COLOR, "",
              MENU_ITEMFLAGS_NONE);
+#ifdef ZHLANG
+    Sprintf(buf, "力:%s 敏:%-1d 体:%-1d 智:%-1d 慧:%-1d 魅:%-1d",
+#else
     Sprintf(buf, "St:%s Dx:%-1d Co:%-1d In:%-1d Wi:%-1d Ch:%-1d",
+#endif
             get_strength_str(),
             ACURR(A_DEX), ACURR(A_CON), ACURR(A_INT), ACURR(A_WIS),
             ACURR(A_CHA));
@@ -4202,7 +4236,11 @@ look_here(
             Strcat(fbuf, ":");
             (void) display_minventory(mtmp, MINV_ALL | PICK_NONE, fbuf);
         } else {
+#ifdef ZHLANG
+            You("这里没有物品。");
+#else
             You("%s no objects here.", verb);
+#endif
         }
         return (!!Blind ? ECMD_TIME : ECMD_OK);
     }
@@ -4235,7 +4273,11 @@ look_here(
 
         if (dfeature && !strncmp(dfeature, "altar ", 6)) {
             /* don't say "altar" twice, dfeature has more info */
+#ifdef ZHLANG
+            You("试着摸索这里有什么。");
+#else
             You("try to feel what is here.");
+#endif
         } else if (SURFACE_AT(u.ux, u.uy) == ICE) {
             /* using describe_decor() to handle ice is simpler than
                replicating it in the conditional message construction */
@@ -4243,7 +4285,11 @@ look_here(
                 force_decor(FALSE);
             /* plain "ice" if blind and levitating, otherwise "solid ice" &c;
               "There is [thin ]ice here.  You try to feel what is on it." */
+#ifdef ZHLANG
+            You("试着摸索上面有什么。");
+#else
             You("try to feel what is on it.");
+#endif
             skip_dfeature = TRUE; /* ice already described */
         } else {
             boolean cant_reach = !can_reach_floor(TRUE);
@@ -4252,8 +4298,12 @@ look_here(
                                            : "lying here on the ",
                        *onwhat = cant_reach ? "" : surf;
 
+#ifdef ZHLANG
+            You("摸索周围，却没有发现什么。");
+#else
             You("try to feel what is %s%s.", drift ? "floating here" : where,
                 drift ? "" : onwhat);
+#endif
 
             if (dfeature && !drift && !strcmp(dfeature, surf))
                 skip_dfeature = TRUE; /* terrain feature already identified */
@@ -4283,8 +4333,13 @@ look_here(
 
         /* hardcoded "is" worked here because "iron bars" is actually
            "set of iron bars"; use vtense() instead of relying on that */
+#ifdef ZHLANG
+        Sprintf(fbuf, "这里%s着%s。", vtense(dfeature, "有"), dfeature);
+    }
+#else
         Sprintf(fbuf, "There %s %s here.", vtense(dfeature, "are"), dfeature);
     }
+#endif
 
     if (!otmp || is_lava(u.ux, u.uy)
         || (is_pool(u.ux, u.uy) && !Underwater)) {
@@ -4292,8 +4347,13 @@ look_here(
             pline1(fbuf);
         read_engr_at(u.ux, u.uy); /* Eric Backus */
         if (!skip_objects && (Blind || !dfeature))
-            You("%s no objects here.", verb);
-        return (!!Blind ? ECMD_TIME : ECMD_OK);
+#ifdef ZHLANG
+         You("这里没有物品。");
+#else
+         You("%s no objects here.", verb);
+#endif
+         return (!!Blind ? ECMD_TIME : ECMD_OK);
+
     }
     /* we know there is something here */
 
@@ -4327,7 +4387,11 @@ look_here(
         if (dfeature && !skip_dfeature)
             pline1(fbuf);
         read_engr_at(u.ux, u.uy); /* Eric Backus */
-        You("%s here %s.", verb, doname_with_price(otmp));
+#ifdef ZHLANG
+            You("在这里看到了%s。", doname_with_price(otmp));
+#else
+            You("%s here %s.", verb, doname_with_price(otmp));
+#endif
         iflags.last_msg = PLNMSG_ONE_ITEM_HERE;
         if (otmp->otyp == CORPSE)
             feel_cockatrice(otmp, FALSE);
@@ -4340,9 +4404,14 @@ look_here(
             putstr(tmpwin, 0, fbuf);
             putstr(tmpwin, 0, "");
         }
+#ifdef ZHLANG
+        Sprintf(buf, "%s：",
+                picked_some ? "其他物品" : "这里的物品");
+#else
         Sprintf(buf, "%s that %s here:",
                 picked_some ? "Other things" : "Things",
                 Blind ? "you feel" : "are");
+#endif
         putstr(tmpwin, 0, buf);
         for (; otmp; otmp = otmp->nexthere) {
             if (otmp->otyp == CORPSE && will_feel_cockatrice(otmp, FALSE)) {
@@ -4839,9 +4908,16 @@ useupf(struct obj *obj, long numused)
  * This must match the object class order.
  */
 static NEARDATA const char *names[] = {
+    0,
+#ifdef ZHLANG
+    "非法物品", "武器", "防具", "戒指", "护身符", "工具",
+    "食物", "药水", "卷轴", "魔法书", "魔杖", "金币",
+    "宝石/石头", "巨石/雕像", "铁球", "铁链", "毒液"
+#else
     0, "Illegal objects", "Weapons", "Armor", "Rings", "Amulets", "Tools",
     "Comestibles", "Potions", "Scrolls", "Spellbooks", "Wands", "Coins",
     "Gems/Stones", "Boulders/Statues", "Iron balls", "Chains", "Venoms"
+#endif
 };
 static NEARDATA const char oth_symbols[] = { CONTAINED_SYM, '\0' };
 static NEARDATA const char *oth_names[] = { "Bagged/Boxed items" };

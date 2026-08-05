@@ -337,7 +337,7 @@ endif
 #
 # Handle user settings
 #
-CFLAGS = -mms-bitfields -I../include -I../sys/windows
+CFLAGS = -DZHLANG -mms-bitfields -I../include -I../sys/windows
 LDFLAGS =
 ifeq "$(DEBUGINFO)" "Y"
 CFLAGS += -g -D_DEBUG
@@ -978,6 +978,9 @@ DLBOBJS = $(addprefix $(ODLB)/, alloc.o dlb.o dlb_main.o panic.o)
 DAT_CLEAN = $(addprefix $(DAT)/, data oracles options porthelp rumors engrave epitaph bogusmon)
 DAT_NOCLEAN = $(addprefix $(DAT)/, help hh cmdhelp keyhelp history opthelp optmenu \
 	      wizhelp license engrave epitaph bogusmon tribute)
+DAT_ZH = $(addprefix $(DAT)/, cmdhelp_zh dungeon_zh.lua help_zh hh_zh \
+	      history_zh keyhelp_zh opthelp_zh optmenu_zh quest_zh.lua \
+	      usagehlp_zh wizhelp_zh)
 DLBLST = $(DAT)/dlb.lst
 DLB = $(GAMEDIR)/nhdat$(NHV)
 DTARGETS = $(U)dlb.exe $(DAT_CLEAN) $(DLBLST) $(DLB)
@@ -1018,7 +1021,7 @@ $(DAT)/epitaph: $(DAT)/bogusmon
 $(DAT)/bogusmon: $(U)makedefs.exe $(DAT)/bogusmon.txt $(DAT)/engrave.txt $(DAT)/epitaph.txt
 	$< -s
 
-$(DLBLST): $(LUAFILES) | $(DAT_CLEAN) $(DAT_NOCLEAN)
+$(DLBLST): $(LUAFILES) $(DAT_ZH) | $(DAT_CLEAN) $(DAT_NOCLEAN)
 	echo data > $(DLBLST)
 	echo oracles >> $(DLBLST)
 	echo options >> $(DLBLST)
@@ -1034,6 +1037,15 @@ $(DLBLST): $(LUAFILES) | $(DAT_CLEAN) $(DAT_NOCLEAN)
 	echo opthelp >> $(DLBLST)
 	echo optmenu >> $(DLBLST)
 	echo wizhelp >> $(DLBLST)
+	echo cmdhelp_zh >> $(DLBLST)
+	echo help_zh >> $(DLBLST)
+	echo hh_zh >> $(DLBLST)
+	echo history_zh >> $(DLBLST)
+	echo keyhelp_zh >> $(DLBLST)
+	echo opthelp_zh >> $(DLBLST)
+	echo optmenu_zh >> $(DLBLST)
+	echo usagehlp_zh >> $(DLBLST)
+	echo wizhelp_zh >> $(DLBLST)
 	echo license >> $(DLBLST)
 	echo engrave >> $(DLBLST)
 	echo epitaph >> $(DLBLST)

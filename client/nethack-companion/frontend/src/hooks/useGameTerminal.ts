@@ -12,28 +12,24 @@ import {terminalScreen} from '../terminal/alignment'
 
 export type GameTerminalApi = {
   terminalRef: RefObject<Terminal | null>
-  translatedTerminalRef: RefObject<Terminal | null>
   fitAddonRef: RefObject<FitAddon | null>
 }
 
 /**
- * 初始化主游戏终端与镜像翻译终端，订阅 Wails 事件（输出/原生事件/状态），
+ * 初始化主游戏终端并订阅 Wails 事件（输出/原生事件/状态），
  * 并在卸载时完整清理。与原 App 内单一 effect 行为一致，仅在挂载时运行一次。
  */
 export function useGameTerminal(options: {
   hostRef: RefObject<HTMLDivElement | null>
-  translatedHostRef: RefObject<HTMLDivElement | null>
   gameStatusRef: MutableRefObject<GameStatus>
   onGameContent: (content: string) => void
-  onDimensions: (dimensions: {columns: number; rows: number}) => void
   onNativeGame: (updater: (current: NativeGameModel) => NativeGameModel) => void
   onGameHistoryOpen: (open: boolean) => void
   onStatus: (status: GameStatus) => void
   onNotice: (message: string) => void
 }): GameTerminalApi {
-  const {hostRef, translatedHostRef, gameStatusRef} = options
+  const {hostRef, gameStatusRef} = options
   const terminalRef = useRef<Terminal | null>(null)
-  const translatedTerminalRef = useRef<Terminal | null>(null)
   const fitAddonRef = useRef<FitAddon | null>(null)
   const snapshotTimerRef = useRef<number | undefined>(undefined)
   const gameResizeTimerRef = useRef<number | undefined>(undefined)
@@ -43,8 +39,7 @@ export function useGameTerminal(options: {
 
   useEffect(() => {
     const host = hostRef.current
-    const translatedHost = translatedHostRef.current
-    if (!host || !translatedHost) return
+    if (!host) return
 
     const terminalOptions = {
       allowTransparency: true,
@@ -58,15 +53,10 @@ export function useGameTerminal(options: {
       background: '#0a0f0c', foreground: '#c6d2c8', cursor: '#9ee27f', cursorAccent: '#0a0f0c', selectionBackground: '#39533b88',
       black: '#101512', red: '#ef8c79', green: '#9ee27f', yellow: '#d9b96e', blue: '#82a9d8', magenta: '#c79bd8', cyan: '#80c9bf', white: '#d8e0da',
     }})
-    const translatedTerminal = new Terminal({...terminalOptions, cursorBlink: false, disableStdin: true, scrollback: 0, theme: {
-      background: '#0b110d', foreground: '#b8d9b4', cursor: '#0b110d', cursorAccent: '#0b110d', selectionBackground: '#39533b88',
-    }})
     const fitAddon = new FitAddon()
     terminal.loadAddon(fitAddon)
     terminal.open(host)
-    translatedTerminal.open(translatedHost)
     terminalRef.current = terminal
-    translatedTerminalRef.current = translatedTerminal
     fitAddonRef.current = fitAddon
 
     const updateSnapshot = () => {
@@ -91,9 +81,6 @@ export function useGameTerminal(options: {
           fontSize = nextSize >= fontSize ? Math.max(6, fontSize - 0.5) : nextSize
         }
         if (terminal.cols < 80 || terminal.rows < 24) terminal.resize(80, 24)
-        translatedTerminal.options.fontSize = terminal.options.fontSize
-        translatedTerminal.resize(terminal.cols, terminal.rows)
-        options.onDimensions({columns: terminal.cols, rows: terminal.rows})
       } catch {
         return
       }
@@ -171,14 +158,12 @@ export function useGameTerminal(options: {
       host.removeEventListener('wheel', handleTerminalWheel, {capture: true})
       resizeObserver.disconnect()
       terminal.dispose()
-      translatedTerminal.dispose()
       terminalRef.current = null
-      translatedTerminalRef.current = null
       fitAddonRef.current = null
     }
     // 与原单文件 effect 一致：仅在挂载时建立终端与订阅。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return {terminalRef, translatedTerminalRef, fitAddonRef}
+  return {terminalRef, fitAddonRef}
 }

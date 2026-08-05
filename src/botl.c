@@ -82,6 +82,16 @@ do_statusline1(void)
     if ((i - j) > 0)
         Sprintf(nb = eos(nb), "%*s", i - j, " "); /* pad with spaces */
 
+#ifdef ZHLANG
+    Sprintf(nb = eos(nb), "力:%s 敏:%-1d 体:%-1d 智:%-1d 慧:%-1d 魅:%-1d",
+            get_strength_str(),
+            ACURR(A_DEX), ACURR(A_CON), ACURR(A_INT), ACURR(A_WIS),
+            ACURR(A_CHA));
+    Sprintf(nb = eos(nb), "%s",
+            (u.ualign.type == A_CHAOTIC) ? "  混沌"
+              : (u.ualign.type == A_NEUTRAL) ? "  中立"
+                : "  守序");
+#else
     Sprintf(nb = eos(nb), "St:%s Dx:%-1d Co:%-1d In:%-1d Wi:%-1d Ch:%-1d",
             get_strength_str(),
             ACURR(A_DEX), ACURR(A_CON), ACURR(A_INT), ACURR(A_WIS),
@@ -90,6 +100,7 @@ do_statusline1(void)
             (u.ualign.type == A_CHAOTIC) ? "  Chaotic"
               : (u.ualign.type == A_NEUTRAL) ? "  Neutral"
                 : "  Lawful");
+#endif
 #ifdef SCORE_ON_BOTL
     if (flags.showscore)
         Sprintf(nb = eos(nb), " S:%ld", botl_score());
@@ -140,23 +151,41 @@ do_statusline2(void)
     hpmax = Upolyd ? u.mhmax : u.uhpmax;
     if (hp < 0)
         hp = 0;
+#ifdef ZHLANG
+    Sprintf(hlth, "生命:%d(%d) 魔力:%d(%d) 防:%-2d",
+            min(hp, 9999), min(hpmax, 9999),
+            min(u.uen, 9999), min(u.uenmax, 9999), u.uac);
+#else
     Sprintf(hlth, "HP:%d(%d) Pw:%d(%d) AC:%-2d",
             min(hp, 9999), min(hpmax, 9999),
             min(u.uen, 9999), min(u.uenmax, 9999), u.uac);
+#endif
     hln = strlen(hlth);
 
     /* experience */
     if (Upolyd)
+#ifdef ZHLANG
+        Sprintf(expr, "级:%d", mons[u.umonnum].mlevel);
+    else if (flags.showexp)
+        Sprintf(expr, "经:%d/%-1ld", u.ulevel, u.uexp);
+    else
+        Sprintf(expr, "经:%d", u.ulevel);
+#else
         Sprintf(expr, "HD:%d", mons[u.umonnum].mlevel);
     else if (flags.showexp)
         Sprintf(expr, "Xp:%d/%-1ld", u.ulevel, u.uexp);
     else
         Sprintf(expr, "Xp:%d", u.ulevel);
+#endif
     xln = strlen(expr);
 
     /* time/move counter */
     if (flags.time)
+#ifdef ZHLANG
+        Sprintf(tmmv, "时:%ld", svm.moves);
+#else
         Sprintf(tmmv, "T:%ld", svm.moves);
+#endif
     else
         tmmv[0] = '\0';
     tln = strlen(tmmv);
@@ -171,38 +200,90 @@ do_statusline2(void)
      * unusual for more than one of them to apply at a time.]
      */
     if (Stoned)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 石化");
+#else
         Strcpy(nb = eos(nb), " Stone");
+#endif
     if (Slimed)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 粘液");
+#else
         Strcpy(nb = eos(nb), " Slime");
+#endif
     if (Strangled)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 窒息");
+#else
         Strcpy(nb = eos(nb), " Strngl");
+#endif
     if (Sick) {
         if (u.usick_type & SICK_VOMITABLE)
+#ifdef ZHLANG
+            Strcpy(nb = eos(nb), " 食物中毒");
+#else
             Strcpy(nb = eos(nb), " FoodPois");
+#endif
         if (u.usick_type & SICK_NONVOMITABLE)
+#ifdef ZHLANG
+            Strcpy(nb = eos(nb), " 绝症");
+#else
             Strcpy(nb = eos(nb), " TermIll");
+#endif
     }
     if (u.uhs != NOT_HUNGRY)
         Sprintf(nb = eos(nb), " %s", hu_stat[u.uhs]);
     if ((cap = near_capacity()) > UNENCUMBERED)
         Sprintf(nb = eos(nb), " %s", enc_stat[cap]);
     if (Blind)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 失明");
+#else
         Strcpy(nb = eos(nb), " Blind");
+#endif
     if (Deaf)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 耳聋");
+#else
         Strcpy(nb = eos(nb), " Deaf");
+#endif
     if (Stunned)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 眩晕");
+#else
         Strcpy(nb = eos(nb), " Stun");
+#endif
     if (Confusion)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 混乱");
+#else
         Strcpy(nb = eos(nb), " Conf");
+#endif
     if (Hallucination)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 幻觉");
+#else
         Strcpy(nb = eos(nb), " Hallu");
+#endif
     /* levitation and flying are mutually exclusive; riding is not */
     if (Levitation)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 漂浮");
+#else
         Strcpy(nb = eos(nb), " Lev");
+#endif
     if (Flying)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 飞行");
+#else
         Strcpy(nb = eos(nb), " Fly");
+#endif
     if (u.usteed)
+#ifdef ZHLANG
+        Strcpy(nb = eos(nb), " 骑乘");
+#else
         Strcpy(nb = eos(nb), " Ride");
+#endif
     cln = strlen(cond);
 
     /* version on status line, with leading space */
@@ -460,8 +541,13 @@ describe_level(
     } else {
         /* ports with more room may expand this one */
         if (!addbranch)
+#ifdef ZHLANG
+            Sprintf(buf, "%s:%-2d",
+                    In_tutorial(&u.uz) ? "教程" : "层", depth(&u.uz));
+#else
             Sprintf(buf, "%s:%-2d", /* "Dlvl:n" (grep fodder) */
                     In_tutorial(&u.uz) ? "Tutorial" : "Dlvl", depth(&u.uz));
+#endif
         else
             Sprintf(buf, "level %d", depth(&u.uz));
         ret = 0;
@@ -702,6 +788,34 @@ staticfn void status_hilites_viewall(void);
  */
 static struct istat_s initblstats[MAXBLSTATS] = {
     INIT_BLSTAT("title", "%s", ANY_STR, MAXVALWIDTH, BL_TITLE),
+#ifdef ZHLANG
+    INIT_BLSTAT("strength", " 力:%s", ANY_INT, 10, BL_STR),
+    INIT_BLSTAT("dexterity", " 敏:%s", ANY_INT,  10, BL_DX),
+    INIT_BLSTAT("constitution", " 体:%s", ANY_INT, 10, BL_CO),
+    INIT_BLSTAT("intelligence", " 智:%s", ANY_INT, 10, BL_IN),
+    INIT_BLSTAT("wisdom", " 慧:%s", ANY_INT, 10, BL_WI),
+    INIT_BLSTAT("charisma", " 魅:%s", ANY_INT, 10, BL_CH),
+    INIT_BLSTAT("alignment", " %s", ANY_STR, 20, BL_ALIGN),
+    INIT_BLSTAT("score", " S:%s", ANY_LONG, 30, BL_SCORE),
+    INIT_BLSTAT("carrying-capacity", " %s", ANY_INT, 20, BL_CAP),
+    INIT_BLSTAT("gold", " %s", ANY_LONG, 40, BL_GOLD),
+    INIT_BLSTATP("power", " 魔力:%s", ANY_INT, 10, BL_ENEMAX, BL_ENE),
+    INIT_BLSTAT("power-max", "(%s)", ANY_INT, 10, BL_ENEMAX),
+    INIT_BLSTATP("experience-level", " 经验:%s", ANY_INT, 10, BL_XP, BL_XP),
+    INIT_BLSTAT("armor-class", " 防御:%s", ANY_INT, 10, BL_AC),
+    INIT_BLSTAT("HD", " 级:%s", ANY_INT, 10, BL_HD),
+    INIT_BLSTAT("time", " 时:%s", ANY_LONG, 30, BL_TIME),
+    INIT_BLSTAT("hunger", " %s", ANY_INT, 20, BL_HUNGER),
+    INIT_BLSTATP("hitpoints", " 生命:%s", ANY_INT, 10, BL_HPMAX, BL_HP),
+    INIT_BLSTAT("hitpoints-max", "(%s)", ANY_INT, 10, BL_HPMAX),
+    INIT_BLSTAT("dungeon-level", "%s", ANY_STR, MAXVALWIDTH, BL_LEVELDESC),
+    INIT_BLSTATP("experience", "/%s", ANY_LONG, 30, BL_EXP, BL_EXP),
+    INIT_BLSTAT("condition", "%s", ANY_MASK32, 0, BL_CONDITION),
+    INIT_BLSTAT("version", " %s", ANY_STR, MAXVALWIDTH, BL_VERS),
+    INIT_BLSTAT("weapon", " %s", ANY_STR, 20, BL_WEAPON),
+    INIT_BLSTAT("armor", " %s", ANY_STR, 20, BL_ARMOR),
+    INIT_BLSTAT("terrain", " %s", ANY_STR, 20, BL_TERRAIN),
+#else
     INIT_BLSTAT("strength", " St:%s", ANY_INT, 10, BL_STR),
     INIT_BLSTAT("dexterity", " Dx:%s", ANY_INT,  10, BL_DX),
     INIT_BLSTAT("constitution", " Co:%s", ANY_INT, 10, BL_CO),
@@ -718,26 +832,17 @@ static struct istat_s initblstats[MAXBLSTATS] = {
     INIT_BLSTAT("armor-class", " AC:%s", ANY_INT, 10, BL_AC),
     INIT_BLSTAT("HD", " HD:%s", ANY_INT, 10, BL_HD),
     INIT_BLSTAT("time", " T:%s", ANY_LONG, 30, BL_TIME),
-    /* hunger used to be 'ANY_UINT'; see note below in bot_via_windowport() */
     INIT_BLSTAT("hunger", " %s", ANY_INT, 20, BL_HUNGER),
     INIT_BLSTATP("hitpoints", " HP:%s", ANY_INT, 10, BL_HPMAX, BL_HP),
     INIT_BLSTAT("hitpoints-max", "(%s)", ANY_INT, 10, BL_HPMAX),
     INIT_BLSTAT("dungeon-level", "%s", ANY_STR, MAXVALWIDTH, BL_LEVELDESC),
     INIT_BLSTATP("experience", "/%s", ANY_LONG, 30, BL_EXP, BL_EXP),
     INIT_BLSTAT("condition", "%s", ANY_MASK32, 0, BL_CONDITION),
-    /* optional; once set it doesn't change unless 'showvers' option is
-       toggled or player modifies the 'versinfo' option;
-       available mostly for screenshots or someone looking over shoulder;
-       blstat[][BL_VERS] is actually an int copy of flags.versinfo (0...7) */
     INIT_BLSTAT("version", " %s", ANY_STR, MAXVALWIDTH, BL_VERS),
-    /* weapon and armor are constructed strings with no particular numeric
-       equivalent */
     INIT_BLSTAT("weapon", " %s", ANY_STR, 20, BL_WEAPON),
     INIT_BLSTAT("armor", " %s", ANY_STR, 20, BL_ARMOR),
-    /* terrain is tracked by a number but designating it as type 'int'
-       isn't useful; using type 'string' allows highlighting based on text
-       matching which is potentially useful */
     INIT_BLSTAT("terrain", " %s", ANY_STR, 20, BL_TERRAIN),
+#endif
 };
 
 #undef INIT_BLSTATP

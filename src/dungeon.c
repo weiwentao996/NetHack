@@ -7,7 +7,11 @@
 #include "dgn_file.h"
 #include "dlb.h"
 
+#ifdef ZHLANG
+#define DUNGEON_FILE "dungeon_zh.lua"
+#else
 #define DUNGEON_FILE "dungeon.lua"
+#endif
 
 #define X_START "x-strt"
 #define X_LOCATE "x-loca"
@@ -2551,7 +2555,11 @@ query_annotation(d_level *lev)
                values will end up with one anyway; remove it */
             (void) trimspaces(lbuf);
         }
+#ifdef ZHLANG
+        Snprintf(qbuf, sizeof qbuf, "你想怎么称呼%s？", lbuf);
+#else
         Snprintf(qbuf, sizeof qbuf, "What do you want to call %s?", lbuf);
+#endif
         getlin(qbuf, nbuf);
     }
 

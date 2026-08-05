@@ -4,6 +4,7 @@ import {
   STATUS_FORMATS, STATUS_LINE_ONE, STATUS_LINE_TWO,
 } from '../constants'
 import type {NativeGameModel, NativeStatusSegment} from '../types'
+import {localizeGameText, localizeStatusValue} from './localization'
 
 export function nativeConditions(model: NativeGameModel, shrink = 0) {
   return CONDITION_LABELS.filter(([mask]) => (model.conditions & mask) !== 0).map(condition => ({mask: condition[0], label: condition[Math.max(1, Math.min(3, shrink + 1))]}))
@@ -18,7 +19,7 @@ export function formatStatusValue(model: NativeGameModel, field: number) {
   if (!match) return status.text
   const max = match[3] ? Number(match[3]) : 0
   const width = match[2] ? Number(match[2]) : 0
-  let value = max ? status.text.slice(0, max) : status.text
+  let value = localizeStatusValue(field, max ? status.text.slice(0, max) : status.text)
   if (width > value.length) value = match[1] ? value.padEnd(width) : value.padStart(width)
   const formatted = format.replace(match[0], value)
   return field === 0 && format.includes('-30.30s') ? `[${formatted}]` : formatted
@@ -86,12 +87,13 @@ export function nativeInputMessage(model: NativeGameModel) {
   if (!model.input) return lastMessage
   if (model.input.kind === 'more') {
     const message = lastMessage || (model.input.prompt === '--More--' ? '' : model.input.prompt)
-    return message.includes('--More--') ? message : `${message}${message ? '  ' : ''}--More--`
+    const localized = localizeGameText(message.replace(/\s*--More--\s*$/, ''))
+    return `${localized}${localized ? '  ' : ''}--更多--`
   }
   const prompt = model.input.prompt || lastMessage
   const choices = model.input.choices.split('\x1b', 1)[0]
   const hint = choices && !prompt.includes(`[${choices}]`) ? ` [${choices}]` : ''
-  return `${prompt}${hint}${model.input.value ? ` ${model.input.value}` : ''}`
+  return `${localizeGameText(prompt)}${hint}${model.input.value ? ` ${model.input.value}` : ''}`
 }
 
 export function nativeSnapshot(model: NativeGameModel) {
@@ -99,12 +101,4 @@ export function nativeSnapshot(model: NativeGameModel) {
   const [status1, status2] = nativeStatusLines(model)
   const message = nativeInputMessage(model)
   return [message, ...map, status1, status2].join('\n').replace(/\s+$/, '')
-}
-
-export function nativeTranslationText(model: NativeGameModel) {
-  const [status1, status2] = nativeStatusLines(model)
-  const lines = [nativeInputMessage(model), status1, status2]
-  if (model.textLines.length) lines.push(...model.textLines.map(line => line.text))
-  else if (model.menu) lines.push(model.menu.prompt, ...model.menu.items.map(item => item.text))
-  return lines.join('\n')
 }
